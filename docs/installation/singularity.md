@@ -10,7 +10,7 @@ The Device Metrics Exporter container is hosted on Docker Hub at [rocm/device-me
 
   ```text
   bootstrap: docker
-  From: rocm/device-metrics-exporter:v1.5.5
+  From: rocm/device-metrics-exporter:v1.5.6
 
   %post
       chmod +x /home/amd/tools/entrypoint.sh

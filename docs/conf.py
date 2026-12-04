@@ -6,8 +6,8 @@ external_projects = ["device-metrics-exporter"]
 external_projects_current_project = "device-metrics-exporter"
 
 project = "AMD Instinct Hub"
-version = "1.5.5"
-debian_version = "1.5.5"
+version = "1.5.6"
+debian_version = "1.5.6"
 release = version
 html_title = f"AMD Device Metrics Exporter {version}"
 author = "Advanced Micro Devices, Inc."

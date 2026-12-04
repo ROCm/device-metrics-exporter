@@ -86,14 +86,14 @@ Step 3: Install the APT prerequisites for the exporter
 
          .. code-block:: bash
 
-            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/device-metrics-exporter/apt/1.5.5 jammy main" \
+            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/device-metrics-exporter/apt/1.5.6 jammy main" \
               | sudo tee /etc/apt/sources.list.d/device-metrics-exporter.list
 
       .. tab-item:: Ubuntu 24.04
 
          .. code-block:: bash
 
-            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/device-metrics-exporter/apt/1.5.5 noble main" \
+            echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/rocm.gpg] https://repo.radeon.com/device-metrics-exporter/apt/1.5.6 noble main" \
               | sudo tee /etc/apt/sources.list.d/device-metrics-exporter.list
 
 
