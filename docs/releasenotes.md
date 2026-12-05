@@ -1,5 +1,18 @@
 # Release Notes
 
+## v1.5.6
+
+- **New Features**
+  - TODO
+
+### Issues Fixed
+
+- TODO
+
+### Known Issues
+
+- TODO
+
 ## v1.5.5
 
 - **New Features**

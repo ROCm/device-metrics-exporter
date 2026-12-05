@@ -19,7 +19,7 @@ docker run -d \
   -p 5000:5000 \
   -v ./config:/etc/metrics \
   --name device-metrics-exporter \
-  rocm/device-metrics-exporter:v1.5.5
+  rocm/device-metrics-exporter:v1.5.6
 ```
 
 **Note:** `--privileged` is required. If profiler metrics (`gpu_prof_*`) are
