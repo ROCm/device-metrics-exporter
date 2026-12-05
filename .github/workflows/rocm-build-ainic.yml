@@ -45,11 +45,13 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
+      tarball_url: ${{ steps.v.outputs.tarball_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: v
         run: |
           echo "version=$(grep -m1 'AINIC_PROJECT_VERSION ?=' Makefile | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+          echo "tarball_url=$(grep -m1 'ROCM_TARBALL_URL ?=' Makefile | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
 
   resolve:
     name: Resolve
@@ -62,6 +64,7 @@ jobs:
     with:
       component: dme
       version: ${{ needs.read-version.outputs.version }}
+      tarball_url_default: ${{ needs.read-version.outputs.tarball_url }}
       s3_component_prefix: device-metrics-exporter
       s3_bucket: ${{ vars.THEROCK_BUCKET_NAME }}
       trigger_event: ${{ github.event_name }}
