@@ -1,0 +1,148 @@
+name: DME AINIC Build
+
+# Builds the device-metrics-exporter-ainic image (NIC/AINIC variant).
+# Versioned independently of the main DME build; AINIC_PROJECT_VERSION in the Makefile
+# controls the version.  No ROCm tarball is required — nicctl is fetched from AMD's repo.
+# Job graph: read-version → resolve → build-ainic → publish → results
+# Triggers: nightly (cron), PR (path-filtered), manual re-trigger (workflow_dispatch)
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+
+  pull_request:
+    branches:
+      - '**'
+    paths:
+      - '.github/workflows/rocm-build-ainic.yml'
+      - '.github/workflows/_build-dme-ainic.yml'
+      - 'docker/Dockerfile.ainic.exporter-release'
+      - 'docker/nicctl-setup.sh'
+      - 'docker/entrypoint.sh'
+      - 'docker/build_prep_docker.sh'
+      - 'tools/base-image/**'
+      - 'Makefile'
+
+  workflow_dispatch:
+    inputs:
+      force_rebuild:
+        description: 'Force rebuild even if already built for this SHA + image tag'
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('dme-ainic-pr-{0}', github.event.pull_request.number) || 'dme-ainic-nightly' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+
+  read-version:
+    name: Read AINIC version from Makefile
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: v
+        run: |
+          echo "version=$(grep -m1 'AINIC_PROJECT_VERSION ?=' Makefile | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+
+  resolve:
+    name: Resolve
+    needs: read-version
+    permissions:
+      contents: read
+      id-token: write
+      actions: write
+    uses: ROCm/common-infra-operator/.github/workflows/rocm-resolve.yml@9c6a249c7abb8bda28b2940dbb536e22e56f3dce
+    with:
+      component: dme
+      version: ${{ needs.read-version.outputs.version }}
+      s3_component_prefix: device-metrics-exporter
+      s3_bucket: ${{ vars.THEROCK_BUCKET_NAME }}
+      trigger_event: ${{ github.event_name }}
+      trigger_sha: ${{ github.sha }}
+      force_rebuild: ${{ inputs.force_rebuild || false }}
+    secrets:
+      ROCK_CI_S3_SECRET: ${{ secrets.ROCK_CI_S3_SECRET }}
+
+  build-ainic:
+    name: Build DME AINIC
+    needs: resolve
+    permissions:
+      contents: read
+      actions: write
+    if: >-
+      always()
+      && needs.resolve.result == 'success'
+      && needs.resolve.outputs.build_needed == 'true'
+    uses: ./.github/workflows/_build-dme-ainic.yml
+    with:
+      image_tag: ${{ needs.resolve.outputs.image_tag }}
+      version: ${{ needs.resolve.outputs.version }}
+      suffix: ${{ needs.resolve.outputs.suffix }}
+
+  publish:
+    name: Publish
+    needs: [resolve, build-ainic]
+    permissions:
+      contents: read
+      id-token: write
+      actions: write
+    if: >-
+      always() && needs.resolve.outputs.build_needed == 'true'
+      && github.event_name != 'pull_request'
+      && needs.build-ainic.result == 'success'
+    uses: ROCm/common-infra-operator/.github/workflows/rocm-publish.yml@9c6a249c7abb8bda28b2940dbb536e22e56f3dce
+    with:
+      component: dme
+      image_tag: ${{ needs.resolve.outputs.image_tag }}
+      all_builds_succeeded: ${{ needs.build-ainic.result == 'success' }}
+      version: ${{ needs.resolve.outputs.version }}
+      suffix: ${{ needs.resolve.outputs.suffix }}
+      s3_prefix: ${{ needs.resolve.outputs.s3_prefix }}
+      trigger_sha: ${{ github.sha }}
+      s3_bucket: ${{ vars.THEROCK_BUCKET_NAME }}
+      artifact_names: >-
+        build-dme-ainic-${{ needs.resolve.outputs.image_tag }}
+      s3_file_globs: "*.tar.gz"
+      docker_images: |
+        device-metrics-exporter-ainic-${{ needs.resolve.outputs.version }}-${{ needs.resolve.outputs.suffix }}.tar.gz|rocm/device-metrics-exporter-ainic:${{ needs.resolve.outputs.image_tag }}|amdpsdo/device-metrics-exporter-ainic:${{ needs.resolve.outputs.image_tag }}|true
+    secrets:
+      ROCK_CI_S3_SECRET: ${{ secrets.ROCK_CI_S3_SECRET }}
+      DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
+      DOCKER_USERNAME: ${{ vars.DOCKER_USERNAME }}
+
+  results:
+    name: Results
+    needs: [resolve, build-ainic, publish]
+    if: always() && needs.resolve.outputs.build_needed == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Post summary
+        env:
+          IMAGE_TAG:      ${{ needs.resolve.outputs.image_tag }}
+          SCENARIO:       ${{ needs.resolve.outputs.scenario }}
+          VERSION:        ${{ needs.resolve.outputs.version }}
+          SUFFIX:         ${{ needs.resolve.outputs.suffix }}
+          S3_PREFIX:      ${{ needs.resolve.outputs.s3_prefix }}
+          S3_BUCKET:      ${{ vars.THEROCK_BUCKET_NAME }}
+          AINIC_RESULT:   ${{ needs.build-ainic.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+        run: |
+          {
+            echo "## DME AINIC Build Results — \`${SCENARIO}\`"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Image tag | \`${IMAGE_TAG}\` |"
+            echo "| Version | \`${VERSION}\` |"
+            echo "| Suffix | \`${SUFFIX}\` |"
+            echo "| Build DME AINIC | ${AINIC_RESULT} |"
+            echo "| Publish | ${PUBLISH_RESULT:-n/a} |"
+            [ -n "${S3_PREFIX}" ] && echo "| S3 location | \`s3://${S3_BUCKET}/${S3_PREFIX}/\` |" || true
+          } >> "$GITHUB_STEP_SUMMARY"

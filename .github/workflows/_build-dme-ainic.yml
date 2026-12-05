@@ -1,0 +1,88 @@
+name: Build DME AINIC
+
+on:
+  workflow_call:
+    inputs:
+      image_tag:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      suffix:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+env:
+  DEV_IMAGE_TAG: docker.io/rocm/device-metrics-exporter-build:v1.10
+  WORKSPACE: /usr/src/github.com/ROCm/device-metrics-exporter
+
+jobs:
+
+  build-dme-ainic:
+    name: Build DME AINIC
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Free up runner disk space
+        uses: ROCm/common-infra-operator/.github/actions/free-disk-space@9c6a249c7abb8bda28b2940dbb536e22e56f3dce
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build dev container
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: tools/base-image
+          load: true
+          tags: ${{ env.DEV_IMAGE_TAG }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build DME AINIC artifacts inside dev container
+        env:
+          IMAGE_TAG:   ${{ inputs.image_tag }}
+          DME_VERSION: ${{ inputs.version }}
+          SUFFIX:      ${{ inputs.suffix }}
+        run: |
+          docker run --rm --privileged \
+            -e CI=true \
+            -e "GIT_COMMIT=$(git rev-list -1 HEAD --abbrev-commit)" \
+            -e "BUILD_DATE=$(date +%Y-%m-%dT%H:%M:%S%z)" \
+            -e "HOST_TOP_DIR=${{ github.workspace }}" \
+            -e "EXPORTER_IMAGE_TAG=${IMAGE_TAG}" \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "${{ github.workspace }}:${WORKSPACE}" \
+            -w "${WORKSPACE}" \
+            "${DEV_IMAGE_TAG}" \
+            bash -c "source ~/.bashrc && \
+              git config --global --add safe.directory ${WORKSPACE} && \
+              make docker-ainic TOP_DIR=${WORKSPACE} RELEASE=nic-${DME_VERSION}-${SUFFIX}"
+
+      - name: Rename and stage artifacts with final names
+        env:
+          IMAGE_TAG:   ${{ inputs.image_tag }}
+          DME_VERSION: ${{ inputs.version }}
+          SUFFIX:      ${{ inputs.suffix }}
+        run: |
+          set -euo pipefail
+          mkdir -p staging
+
+          cp "docker/device-metrics-exporter-ainic-${IMAGE_TAG}.tar.gz" \
+             "staging/device-metrics-exporter-ainic-${DME_VERSION}-${SUFFIX}.tar.gz"
+
+          echo "Staged artifacts:"
+          ls -lh staging/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-dme-ainic-${{ inputs.image_tag }}
+          retention-days: 1
+          path: staging/
