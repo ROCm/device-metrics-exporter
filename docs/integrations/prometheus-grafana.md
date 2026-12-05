@@ -79,7 +79,7 @@ If you're using Kubernetes, you can install Prometheus and Grafana using the Pro
    helm repo add exporter https://rocm.github.io/device-metrics-exporter
    helm repo update
    helm install metrics-exporter exporter/device-metrics-exporter-charts \
-     --version v1.5.5 \
+     --version v1.5.6 \
      --set serviceMonitor.enabled=true \
      --set serviceMonitor.interval=15s \
      -n mynamespace --create-namespace

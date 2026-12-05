@@ -130,7 +130,7 @@ To use a custom configuration when deploying the Metrics Exporter:
    helm repo add exporter https://rocm.github.io/device-metrics-exporter
    helm repo update
    helm install exporter exporter/device-metrics-exporter-charts \
-     --version v1.5.5 \
+     --version v1.5.6 \
      -n metrics-exporter \
      -f values.yaml
    ```
