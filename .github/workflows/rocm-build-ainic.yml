@@ -62,7 +62,7 @@ jobs:
       actions: write
     uses: ROCm/common-infra-operator/.github/workflows/rocm-resolve.yml@9c6a249c7abb8bda28b2940dbb536e22e56f3dce
     with:
-      component: dme
+      component: dme-ainic
       version: ${{ needs.read-version.outputs.version }}
       tarball_url_default: ${{ needs.read-version.outputs.tarball_url }}
       s3_component_prefix: device-metrics-exporter
@@ -102,7 +102,7 @@ jobs:
       && needs.build-ainic.result == 'success'
     uses: ROCm/common-infra-operator/.github/workflows/rocm-publish.yml@9c6a249c7abb8bda28b2940dbb536e22e56f3dce
     with:
-      component: dme
+      component: dme-ainic
       image_tag: ${{ needs.resolve.outputs.image_tag }}
       all_builds_succeeded: ${{ needs.build-ainic.result == 'success' }}
       version: ${{ needs.resolve.outputs.version }}
@@ -114,7 +114,7 @@ jobs:
         build-dme-ainic-${{ needs.resolve.outputs.image_tag }}
       s3_file_globs: "*.tar.gz"
       docker_images: |
-        device-metrics-exporter-ainic-${{ needs.resolve.outputs.version }}-${{ needs.resolve.outputs.suffix }}.tar.gz|rocm/device-metrics-exporter-ainic:${{ needs.resolve.outputs.image_tag }}|amdpsdo/device-metrics-exporter-ainic:${{ needs.resolve.outputs.image_tag }}|true
+        device-metrics-exporter-ainic-${{ needs.resolve.outputs.version }}-${{ needs.resolve.outputs.suffix }}.tar.gz|rocm/device-metrics-exporter-ainic:${{ needs.resolve.outputs.image_tag }}|amdpsdo/device-metrics-exporter-ainic:${{ needs.resolve.outputs.version }}-${{ needs.resolve.outputs.suffix }}|true
     secrets:
       ROCK_CI_S3_SECRET: ${{ secrets.ROCK_CI_S3_SECRET }}
       DOCKER_TOKEN: ${{ secrets.DOCKER_TOKEN }}
