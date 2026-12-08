@@ -162,6 +162,8 @@ ROCM_COMMIT_FILE := $(ROCM_TARBALL_DIR)/rocm-commit.txt
 AMDSMI_FROM_TARBALL ?= 1
 GPUAGENT_FROM_SOURCE ?= 1
 ROCM_APT_VERSION ?= .apt_7.2.1
+# CI-only: read by .github/workflows/rocm-build-ainic.yml
+AINIC_PROJECT_VERSION ?= v1.2.2
 AINIC_VERSIONS ?= 1.117.5-a-77,1.117.5-a-147
 BOOTSTRAP_VERSION ?= 1.117.5-a-147
 
