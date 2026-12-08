@@ -1,0 +1,59 @@
+name: Build Helm Chart (AINIC)
+
+on:
+  workflow_call:
+    inputs:
+      image_tag:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+      suffix:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+
+  build-helm-ainic:
+    name: Build Helm Chart (AINIC)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install tooling
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/mikefarah/yq/releases/download/v4.44.3/yq_linux_amd64" \
+            -o /usr/local/bin/yq && chmod +x /usr/local/bin/yq
+          curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          helm version && yq --version
+
+      - name: Build and stage NIC helm chart
+        env:
+          DME_VERSION: ${{ inputs.version }}
+          IMAGE_TAG:   ${{ inputs.image_tag }}
+          SUFFIX:      ${{ inputs.suffix }}
+        run: |
+          set -euo pipefail
+          make helm NIC_BUILD=1 \
+                    HELM_CHARTS_VERSION="${DME_VERSION}" \
+                    HELM_EXPORTER_IMAGE_TAG="${IMAGE_TAG}"
+          mkdir -p staging
+          mv "helm-charts/nic-device-metrics-exporter-charts-${DME_VERSION}.tgz" \
+             "staging/nic-device-metrics-exporter-charts-${DME_VERSION}-${SUFFIX}.tgz"
+
+          echo "Staged artifacts:"
+          ls -lh staging/
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-helm-ainic-${{ inputs.image_tag }}
+          retention-days: 1
+          path: staging/

@@ -64,7 +64,8 @@ jobs:
             "${DEV_IMAGE_TAG}" \
             bash -c "source ~/.bashrc && \
               git config --global --add safe.directory ${WORKSPACE} && \
-              make docker-ainic TOP_DIR=${WORKSPACE} RELEASE=nic-${DME_VERSION}-${SUFFIX}"
+              make docker-ainic TOP_DIR=${WORKSPACE} RELEASE=nic-${DME_VERSION}-${SUFFIX} && \
+              make nic-debpkg EXPORTER_PREBUILT=1 TOP_DIR=${WORKSPACE} RELEASE=nic-${DME_VERSION}-${SUFFIX}"
 
       - name: Rename and stage artifacts with final names
         env:
@@ -77,6 +78,12 @@ jobs:
 
           cp "docker/device-metrics-exporter-ainic-${IMAGE_TAG}.tar.gz" \
              "staging/device-metrics-exporter-ainic-${DME_VERSION}-${SUFFIX}.tar.gz"
+
+          for f in bin/amdnic-exporter_*_amd64.deb; do
+            [ -f "${f}" ] || continue
+            UBUNTU_VER=$(basename "$f" | grep -oP '\d+\.\d+(?=_amd64)')
+            cp "$f" "staging/amdnic-exporter-${DME_VERSION}-${SUFFIX}~${UBUNTU_VER}_amd64.deb"
+          done
 
           echo "Staged artifacts:"
           ls -lh staging/

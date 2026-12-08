@@ -112,9 +112,25 @@ jobs:
       version: ${{ needs.resolve.outputs.version }}
       suffix: ${{ needs.resolve.outputs.suffix }}
 
+  build-helm-ainic:
+    name: Build Helm Chart (AINIC)
+    needs: resolve
+    permissions:
+      contents: read
+      actions: write
+    if: >-
+      always()
+      && needs.resolve.result == 'success'
+      && needs.resolve.outputs.build_needed == 'true'
+    uses: ./.github/workflows/_build-helm-ainic.yml
+    with:
+      image_tag: ${{ needs.resolve.outputs.image_tag }}
+      version: ${{ needs.resolve.outputs.version }}
+      suffix: ${{ needs.resolve.outputs.suffix }}
+
   publish:
     name: Publish
-    needs: [resolve, build-ainic]
+    needs: [resolve, build-ainic, build-helm-ainic]
     permissions:
       contents: read
       id-token: write
@@ -127,15 +143,16 @@ jobs:
     with:
       component: dme-ainic
       image_tag: ${{ needs.resolve.outputs.image_tag }}
-      all_builds_succeeded: ${{ needs.build-ainic.result == 'success' }}
+      all_builds_succeeded: ${{ needs.build-ainic.result == 'success' && needs.build-helm-ainic.result == 'success' }}
       version: ${{ needs.resolve.outputs.version }}
       suffix: ${{ needs.resolve.outputs.suffix }}
       s3_prefix: ${{ needs.resolve.outputs.s3_prefix }}
       trigger_sha: ${{ github.sha }}
       s3_bucket: ${{ vars.THEROCK_BUCKET_NAME }}
       artifact_names: >-
-        build-dme-ainic-${{ needs.resolve.outputs.image_tag }}
-      s3_file_globs: "*.tar.gz"
+        build-dme-ainic-${{ needs.resolve.outputs.image_tag }},
+        build-helm-ainic-${{ needs.resolve.outputs.image_tag }}
+      s3_file_globs: "*.tar.gz,*_amd64.deb,*.tgz"
       docker_images: |
         device-metrics-exporter-ainic-${{ needs.resolve.outputs.version }}-${{ needs.resolve.outputs.suffix }}.tar.gz|rocm/device-metrics-exporter-ainic:${{ needs.resolve.outputs.image_tag }}|amdpsdo/device-metrics-exporter-ainic:${{ needs.resolve.outputs.version }}-${{ needs.resolve.outputs.suffix }}|true
     secrets:
@@ -145,7 +162,7 @@ jobs:
 
   results:
     name: Results
-    needs: [resolve, build-ainic, publish]
+    needs: [resolve, build-ainic, build-helm-ainic, publish]
     if: always() && needs.resolve.outputs.build_needed == 'true'
     runs-on: ubuntu-24.04
     steps:
@@ -158,6 +175,7 @@ jobs:
           S3_PREFIX:      ${{ needs.resolve.outputs.s3_prefix }}
           S3_BUCKET:      ${{ vars.THEROCK_BUCKET_NAME }}
           AINIC_RESULT:   ${{ needs.build-ainic.result }}
+          HELM_RESULT:    ${{ needs.build-helm-ainic.result }}
           PUBLISH_RESULT: ${{ needs.publish.result }}
         run: |
           {
@@ -169,6 +187,7 @@ jobs:
             echo "| Version | \`${VERSION}\` |"
             echo "| Suffix | \`${SUFFIX}\` |"
             echo "| Build DME AINIC | ${AINIC_RESULT} |"
+            echo "| Build Helm (AINIC) | ${HELM_RESULT} |"
             echo "| Publish | ${PUBLISH_RESULT:-n/a} |"
             [ -n "${S3_PREFIX}" ] && echo "| S3 location | \`s3://${S3_BUCKET}/${S3_PREFIX}/\` |" || true
           } >> "$GITHUB_STEP_SUMMARY"
