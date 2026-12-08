@@ -14,7 +14,7 @@ on:
     branches:
       - '**'
     paths:
-      - '.github/workflows/rocm-build-ainic.yml'
+      - '.github/workflows/dme-ainic-build.yml'
       - '.github/workflows/_build-dme-ainic.yml'
       - 'docker/Dockerfile.ainic.exporter-release'
       - 'docker/nicctl-setup.sh'
@@ -45,33 +45,56 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.v.outputs.version }}
-      tarball_url: ${{ steps.v.outputs.tarball_url }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - id: v
         run: |
           echo "version=$(grep -m1 'AINIC_PROJECT_VERSION ?=' Makefile | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
-          echo "tarball_url=$(grep -m1 'ROCM_TARBALL_URL ?=' Makefile | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
 
   resolve:
     name: Resolve
     needs: read-version
-    permissions:
-      contents: read
-      id-token: write
-      actions: write
-    uses: ROCm/common-infra-operator/.github/workflows/rocm-resolve.yml@9c6a249c7abb8bda28b2940dbb536e22e56f3dce
-    with:
-      component: dme-ainic
-      version: ${{ needs.read-version.outputs.version }}
-      tarball_url_default: ${{ needs.read-version.outputs.tarball_url }}
-      s3_component_prefix: device-metrics-exporter
-      s3_bucket: ${{ vars.THEROCK_BUCKET_NAME }}
-      trigger_event: ${{ github.event_name }}
-      trigger_sha: ${{ github.sha }}
-      force_rebuild: ${{ inputs.force_rebuild || false }}
-    secrets:
-      ROCK_CI_S3_SECRET: ${{ secrets.ROCK_CI_S3_SECRET }}
+    runs-on: ubuntu-24.04
+    outputs:
+      image_tag:    ${{ steps.r.outputs.image_tag }}
+      version:      ${{ steps.r.outputs.version }}
+      suffix:       ${{ steps.r.outputs.suffix }}
+      build_needed: ${{ steps.r.outputs.build_needed }}
+      s3_prefix:    ${{ steps.r.outputs.s3_prefix }}
+      scenario:     ${{ steps.r.outputs.scenario }}
+    steps:
+      - id: r
+        env:
+          VERSION:       ${{ needs.read-version.outputs.version }}
+          TRIGGER_EVENT: ${{ github.event_name }}
+          TRIGGER_SHA:   ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          DATE=$(date +%Y%m%d)
+          case "${TRIGGER_EVENT}" in
+            schedule|workflow_dispatch)
+              SUFFIX="nightly-${DATE}"
+              S3_PREFIX="device-metrics-exporter/nightly/${DATE}"
+              SCENARIO="nightly"
+              ;;
+            pull_request)
+              SUFFIX="${TRIGGER_SHA:0:8}"
+              S3_PREFIX=""
+              SCENARIO="pull_request"
+              ;;
+            *)
+              echo "::error::Unhandled trigger event: ${TRIGGER_EVENT}"
+              exit 1
+              ;;
+          esac
+          IMAGE_TAG="${VERSION}-${SUFFIX}"
+          echo "image_tag=${IMAGE_TAG}"   >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}"       >> "$GITHUB_OUTPUT"
+          echo "suffix=${SUFFIX}"         >> "$GITHUB_OUTPUT"
+          echo "build_needed=true"        >> "$GITHUB_OUTPUT"
+          echo "s3_prefix=${S3_PREFIX}"   >> "$GITHUB_OUTPUT"
+          echo "scenario=${SCENARIO}"     >> "$GITHUB_OUTPUT"
+          echo "::notice::Scenario: ${SCENARIO}, image_tag: ${IMAGE_TAG}"
 
   build-ainic:
     name: Build DME AINIC
