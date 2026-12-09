@@ -90,11 +90,14 @@ spec:
         image: {{ .Values.image.initContainerImage }}
         imagePullPolicy: IfNotPresent
         name: driver-init
+        {{- with .Values.initContainerSecurityContext }}
         securityContext:
-          privileged: true
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
         volumeMounts:
         - mountPath: /host-sys
           name: sys-volume
+          readOnly: true
       containers:
         {{- if .Values.monitor.resources.gpu }}
         - name: amdgpu-metrics-exporter-container

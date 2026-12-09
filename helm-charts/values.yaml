@@ -49,6 +49,20 @@ image:
   pullSecrets: ""
   # -- metrics exporter initContainer image
   initContainerImage: busybox:1.36
+# -- securityContext for the driver-init container, which only checks that the
+# driver's sysfs directories exist. Setting `privileged: true` also needs
+# `allowPrivilegeEscalation: null`; the other defaults still apply.
+initContainerSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65534
+  runAsGroup: 65534
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+    - ALL
+  seccompProfile:
+    type: RuntimeDefault
 # -- options for the metrics exporter container - default values are set if not specified
 resources:
   # -- Resource limits and requests for the metrics exporter container
