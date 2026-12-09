@@ -16,11 +16,13 @@ on:
     paths:
       - '.github/workflows/dme-ainic-build.yml'
       - '.github/workflows/_build-dme-ainic.yml'
+      - '.github/workflows/_build-helm-ainic.yml'
       - 'docker/Dockerfile.ainic.exporter-release'
       - 'docker/nicctl-setup.sh'
       - 'docker/entrypoint.sh'
       - 'docker/build_prep_docker.sh'
       - 'tools/base-image/**'
+      - 'helm-charts/**'
       - 'Makefile'
 
   workflow_dispatch:
