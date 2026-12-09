@@ -44,7 +44,8 @@ jobs:
           set -euo pipefail
           make helm NIC_BUILD=1 \
                     HELM_CHARTS_VERSION="${DME_VERSION}" \
-                    HELM_EXPORTER_IMAGE_TAG="${IMAGE_TAG}"
+                    HELM_EXPORTER_IMAGE_TAG="${IMAGE_TAG}" \
+                    HELM_EXPORTER_IMAGE="docker.io/amdpsdo/device-metrics-exporter-ainic"
           mkdir -p staging
           mv "helm-charts/nic-device-metrics-exporter-charts-${DME_VERSION}.tgz" \
              "staging/nic-device-metrics-exporter-charts-${DME_VERSION}-${SUFFIX}.tgz"

@@ -24,6 +24,7 @@ on:
       - 'tools/base-image/**'
       - 'helm-charts/**'
       - 'Makefile'
+      - 'Makefile.package'
 
   workflow_dispatch:
     inputs:
