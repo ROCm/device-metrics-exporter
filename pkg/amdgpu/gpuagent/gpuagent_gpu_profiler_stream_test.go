@@ -20,6 +20,8 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -206,6 +208,105 @@ func TestProfilerStreamGate(t *testing.T) {
 			assert.Equal(t, interval, tc.wantInterval)
 		})
 	}
+}
+
+func TestProfilerFieldsFromConfig(t *testing.T) {
+	tcase := setupTest(t)
+	defer tcase(t)
+
+	for _, tc := range []struct {
+		name string
+		body string
+		want []string
+	}{
+		{
+			"subset: only configured profiler fields, shared alias deduped, derived dep added",
+			`{"GPUConfig":{"Fields":["GPU_PROF_SIMD_UTILIZATION","GPU_PROF_SQ_WAVES",` +
+				`"GPU_PROF_OCCUPANCY_ELAPSED","GPU_PROF_OCCUPANCY_PER_ACTIVE_CU","GPU_EDGE_TEMPERATURE"],` +
+				`"ProfilerMetrics":{"all":true},"ProfilerConfig":{"SampleConfigured":true}}}`,
+			[]string{"GRBM_GUI_ACTIVE", "MeanOccupancyPerActiveCU", "SIMD_UTILIZATION", "SQ_WAVES"},
+		},
+		{
+			"derived field alone pulls its deps",
+			`{"GPUConfig":{"Fields":["GPU_PROF_OCCUPANCY_ELAPSED"],"ProfilerMetrics":{"all":true},` +
+				`"ProfilerConfig":{"SampleConfigured":true}}}`,
+			[]string{"GRBM_GUI_ACTIVE", "MeanOccupancyPerActiveCU"},
+		},
+		{
+			"no profiler fields configured: empty",
+			`{"GPUConfig":{"Fields":["GPU_EDGE_TEMPERATURE"],"ProfilerMetrics":{"all":true},` +
+				`"ProfilerConfig":{"SampleConfigured":true}}}`,
+			[]string{},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gpuclient, _ := newHighResStoreClient(t, tc.body)
+			assert.DeepEqual(t, gpuclient.rocpclient.MetricFields, tc.want)
+		})
+	}
+
+	gpuclient, _ := newHighResStoreClient(t, profilerStoreEnableBody)
+	got := gpuclient.rocpclient.MetricFields
+	assert.Assert(t, len(got) > 3)
+	assert.Assert(t, sort.StringsAreSorted(got))
+	for _, a := range []string{"SIMD_UTILIZATION", "SQ_WAVES", "GPU_UTIL"} {
+		assert.Assert(t, slices.Contains(got, a), "missing %s", a)
+	}
+}
+
+// TestProfilerSampleConfiguredDefault: without SampleConfigured every counter
+// is sampled (legacy behavior) while export stays filtered by Fields.
+func TestProfilerSampleConfiguredDefault(t *testing.T) {
+	tcase := setupTest(t)
+	defer tcase(t)
+
+	all, _ := newHighResStoreClient(t, profilerStoreEnableBody)
+	want := all.rocpclient.MetricFields
+
+	for _, pc := range []string{"", `,"ProfilerConfig":{"SampleConfigured":false}`} {
+		gpuclient, _ := newHighResStoreClient(t,
+			`{"GPUConfig":{"Fields":["GPU_PROF_SIMD_UTILIZATION","GPU_EDGE_TEMPERATURE"],"ProfilerMetrics":{"all":true}`+
+				pc+`}}`)
+		assert.DeepEqual(t, gpuclient.rocpclient.MetricFields, want)
+		assert.Assert(t, !gpuclient.getExporterFieldState("GPU_PROF_SQ_WAVES"), "export must stay filtered")
+	}
+}
+
+func TestProfilerStreamGateNoFields(t *testing.T) {
+	tcase := setupTest(t)
+	defer tcase(t)
+
+	gpuclient, _ := newHighResStoreClient(t,
+		`{"CommonConfig":{"HighResolution":{"Enable":true,"FastPeriodSecs":1}},`+
+			`"GPUConfig":{"Fields":["GPU_EDGE_TEMPERATURE"],"ProfilerMetrics":{"all":true},`+
+			`"ProfilerConfig":{"SampleConfigured":true}}}`)
+	run, interval := gpuclient.profilerStreamGate()
+	assert.Assert(t, !run)
+	assert.Equal(t, interval, uint64(0))
+}
+
+func TestProfilerStreamReconfigureOnFieldChange(t *testing.T) {
+	tcase := setupTest(t)
+	defer tcase(t)
+
+	gpuclient, _ := newHighResStoreClient(t, profilerStoreEnableBody)
+	gpuclient.profStreamBinPath = mockStreamScript(t)
+
+	gpuclient.hrMu.Lock()
+	gpuclient.reconcileProfilerStreamLocked()
+	gpuclient.hrMu.Unlock()
+	assert.Assert(t, gpuclient.profStreamMgr != nil, "manager not started")
+	defer func() {
+		gpuclient.hrMu.Lock()
+		gpuclient.stopProfilerStreamLocked()
+		gpuclient.hrMu.Unlock()
+	}()
+
+	gpuclient.rocpclient.SetFields([]string{"SIMD_UTILIZATION"})
+	gpuclient.hrMu.Lock()
+	gpuclient.reconcileProfilerStreamLocked()
+	gpuclient.hrMu.Unlock()
+	assert.DeepEqual(t, gpuclient.profStreamFields, []string{"SIMD_UTILIZATION"})
 }
 
 // TestProfilerOneShotSkippedWhenStreaming (BLOCKER fix) proves getMetricsAll does

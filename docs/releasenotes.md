@@ -18,6 +18,10 @@
   - Supported on AMD Instinct MI3xx GPUs on Linux bare metal, with full GPUs (SPX); not supported on partitioned GPUs or virtual machines. Opt-in; 10 ms and 1 ms are for diagnostics, and 1 ms is experimental. Where a sub-second period is not supported, the exporter uses 1 s.
   - See [Configuration](configuration/configmap.md) and the [high-resolution tier table](configuration/metricslist.md#high-resolution-sampling-tiers).
 
+- **Profiler Collection Enhancement**
+  - A new `ProfilerConfig.SampleConfigured` option (default `false`) samples only the hardware counters needed for the `GPU_PROF_*` fields enabled in `GPUConfig.Fields`, instead of every supported counter. This reduces profiling passes and GPU time per collection when only some profiler metrics are enabled. Applied on config reload.
+  - By default every supported counter is still sampled, as in earlier releases. Exported metrics are limited to `GPUConfig.Fields` either way.
+
 ### Issues Fixed
 
 ### Known Issues

@@ -25,6 +25,7 @@ package gpuagent
 import (
 	"context"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -241,6 +242,10 @@ func (ga *GPUAgentGPUClient) profilerStreamGate() (bool, uint64) {
 	if ga.gpuHandler.mh.GetProfilerConfig().GetPtlDelay() != 0 {
 		return false, 0
 	}
+	// rocpctl samples every counter when given none.
+	if len(ga.rocpclient.MetricFields) == 0 {
+		return false, 0
+	}
 	// GetHighResPeriods already applies the fast-period default, so fastSecs is
 	// never 0 here; converting to ms cannot yield rocpctl's interval-0 max-rate.
 	fastSecs, _ := ga.gpuHandler.mh.GetHighResPeriods()
@@ -259,12 +264,20 @@ func (ga *GPUAgentGPUClient) reconcileProfilerStreamLocked() {
 		ga.stopProfilerStreamLocked()
 	case run && running:
 		// Still gated on across a config reload: keep the child alive and only
-		// retune if the cadence changed (Reconfigure kills+respawns the child).
-		if intervalMs != ga.profStreamIntervalMs {
+		// retune on a change (Reconfigure kills+respawns the child).
+		if ga.profilerStreamConfigChanged(intervalMs) {
 			ga.profStreamIntervalMs = intervalMs
-			ga.profStreamMgr.Reconfigure(ga.rocpclient.MetricFields, intervalMs, ga.rocpclient.SamplingInterval)
+			ga.profStreamFields = ga.rocpclient.MetricFields
+			ga.profStreamMgr.Reconfigure(ga.profStreamFields, intervalMs, ga.rocpclient.SamplingInterval)
 		}
 	}
+}
+
+// profilerStreamConfigChanged reports whether the running stream's cadence or
+// counter list differs from the current config. Caller must hold hrMu.
+func (ga *GPUAgentGPUClient) profilerStreamConfigChanged(intervalMs uint64) bool {
+	return intervalMs != ga.profStreamIntervalMs ||
+		!slices.Equal(ga.rocpclient.MetricFields, ga.profStreamFields)
 }
 
 // startProfilerStreamLocked spawns the stream manager and its label cache. Caller
@@ -287,6 +300,7 @@ func (ga *GPUAgentGPUClient) startProfilerStreamLocked(intervalMs uint64) {
 	ga.profLabelCache = lc
 	ga.profLabelCancel = cancel
 	ga.profStreamIntervalMs = intervalMs
+	ga.profStreamFields = ga.rocpclient.MetricFields
 	ga.profStreamOn.Store(true)
 	logger.Log.Printf("profiler high-res stream ENABLED (interval=%dms)", intervalMs)
 }
@@ -307,6 +321,7 @@ func (ga *GPUAgentGPUClient) stopProfilerStreamLocked() {
 		ga.profStreamMgr = nil
 	}
 	ga.profStreamIntervalMs = 0
+	ga.profStreamFields = nil
 	// Clear stream-accrued consecutive failures so a high-res→non-PTL toggle hands
 	// the per-scrape path a clean counter. Preserve a fatal (crash) auto-disable —
 	// a config reload must NOT re-enable a core-dumping rocpctl; only a pod restart

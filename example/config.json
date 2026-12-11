@@ -280,7 +280,8 @@
     },
     "ProfilerConfig": {
         "SamplingInterval": 1000,
-        "PtlDelay"        : 0
+        "PtlDelay"        : 0,
+        "SampleConfigured": false
     }
   },
   "NICConfig": {

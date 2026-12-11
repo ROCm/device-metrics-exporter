@@ -256,6 +256,7 @@ type GPUAgentGPUClient struct {
 	profLabelCache       *workloadLabelCache
 	profLabelCancel      context.CancelFunc
 	profStreamIntervalMs uint64
+	profStreamFields     []string
 	profStreamOn         atomic.Bool
 	profStreamBinPath    string // rocpctl path (PATH-resolved); overridable for tests
 	// profilerOneShotFetches counts one-shot rocpctl fetches actually issued by
