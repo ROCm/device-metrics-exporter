@@ -23,20 +23,20 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
   libcap-dev libdw-dev && \
   apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# tarball data bind-mounted from the `rocm-tarball` build context (downloaded once
-# on the host). Prune the math/DL libraries (hipblaslt, rocblas, MIOpen, composable-
-# kernel archives) in the same RUN layer — rocpctl only links rocprofiler-sdk + the
-# hip/llvm toolchain, so this cuts the builder image ~22GB -> ~10GB without touching
-# anything the compile needs.
+ADD tools/rocprofiler-builderimage/entrypoint.sh /usr/src/github.com/entrypoint.sh
+
+# rocpctl needs only rocprofiler-sdk + hip/hsa/llvm; exclude the rest at extract (23GB -> 4.4GB)
 RUN --mount=type=bind,from=rocm-tarball,source=therock.tar.gz,target=/tmp/rocm.tar.gz \
    if [ -n "${ROCM_TARBALL_URL}" ]; then \
       echo "=== ROCm install: therock tarball (pruned - toolchain + rocprofiler-sdk only) ===" && \
       mkdir -p "/opt/rocm-${ROCM_VERSION}" && \
-      tar -xzf /tmp/rocm.tar.gz -C "/opt/rocm-${ROCM_VERSION}" && \
-      ROCM="/opt/rocm-${ROCM_VERSION}" && \
-      rm -rf "${ROCM}/lib/hipblaslt" "${ROCM}/lib/rocblas" "${ROCM}/share/miopen" \
-             "${ROCM}"/lib/libMIOpen* "${ROCM}"/lib/libdevice_conv_operations.a \
-             "${ROCM}"/lib/libdevice_reduction_operations.a && \
+      tar -xzf /tmp/rocm.tar.gz -C "/opt/rocm-${ROCM_VERSION}" \
+        --exclude='./.kpack' \
+        --exclude='./lib/hipblaslt' --exclude='./lib/hipsparselt' --exclude='./lib/rocblas' \
+        --exclude='./lib/rdc' --exclude='./share/miopen' --exclude='./share/rocjitsu' \
+        --exclude='./lib/libMIOpen*' --exclude='./lib/libdevice_*_operations*' \
+        --exclude='./lib/librpp*' --exclude='./lib/libhiptensor*' \
+        --exclude='./lib/librocroller*' --exclude='./lib/librocshmem*' && \
       mkdir -p /etc/alternatives && \
       ln -sf "/opt/rocm-${ROCM_VERSION}" /etc/alternatives/rocm && \
       ln -sf /etc/alternatives/rocm /opt/rocm && \
@@ -59,5 +59,4 @@ RUN --mount=type=bind,from=rocm-tarball,source=therock.tar.gz,target=/tmp/rocm.t
 ENV PATH=/opt/rocm/bin:/opt/rocm/llvm/bin:$PATH
 ENV LD_LIBRARY_PATH=/opt/rocm/lib:$LD_LIBRARY_PATH
 
-ADD tools/rocprofiler-builderimage/entrypoint.sh /usr/src/github.com/entrypoint.sh
 ENTRYPOINT ["/usr/src/github.com/entrypoint.sh"]

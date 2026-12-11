@@ -15,8 +15,9 @@ ARG AMDGPU_REPO_URL=https://repo.radeon.com
 # from a therock tarball instead of repo.radeon.com (e.g. for ROCm 7.12).
 ARG ROCM_TARBALL_URL=""
 
-ADD docker/install-rocm-tarball.sh /usr/local/bin/install-rocm-tarball.sh
-RUN chmod +x /usr/local/bin/install-rocm-tarball.sh
+COPY --chmod=755 docker/install-rocm-tarball.sh /usr/local/bin/install-rocm-tarball.sh
+
+ADD tools/rocprofiler-libbuilder/entrypoint.sh /usr/src/github.com/entrypoint.sh
 
 # ROCM_TARBALL_URL is a mode selector; tarball data is bind-mounted from
 # the `rocm-tarball` context (downloaded once on host). No wget in-image.
@@ -47,5 +48,4 @@ RUN --mount=type=bind,from=rocm-tarball,source=therock.tar.gz,target=/tmp/rocm.t
    fi && \
    rm -rf /var/cache/yum && rm -rf /var/cache/dnf && microdnf clean all
 
-ADD tools/rocprofiler-libbuilder/entrypoint.sh /usr/src/github.com/entrypoint.sh
 ENTRYPOINT ["/usr/src/github.com/entrypoint.sh"]

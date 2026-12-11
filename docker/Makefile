@@ -52,7 +52,9 @@ docker:
 		. -f Dockerfile.exporter-release
 	@echo "building amd exporter sriov container BASE_IMAGE:$(EXPORTER_SRIOV_BASE_IMAGE), image: $(EXPORTER_SRIOV_IMAGE)"
 	@TOP_DIR=$(TOP_DIR) OS=RHEL9 SRIOV=1 GPUAGENT_FROM_SOURCE=$(GPUAGENT_FROM_SOURCE) GPUAGENT_BUILD_DIR=$(GPUAGENT_BUILD_DIR) ROCPROFILER_BUILD_DIR=$(ROCPROFILER_BUILD_DIR) ./build_prep_docker.sh
-	@docker build --build-arg BASE_IMAGE=$(EXPORTER_SRIOV_BASE_IMAGE) -t $(EXPORTER_SRIOV_IMAGE) --label HOURLY_TAG=$(HOURLY_TAG_LABEL) . -f Dockerfile.sriov.exporter-release
+	# BuildKit for RUN --mount; classic pre-pull so BuildKit resolves the (insecure-registry) base locally.
+	docker pull $(EXPORTER_SRIOV_BASE_IMAGE) || true
+	@DOCKER_BUILDKIT=1 docker build --build-arg BASE_IMAGE=$(EXPORTER_SRIOV_BASE_IMAGE) -t $(EXPORTER_SRIOV_IMAGE) --label HOURLY_TAG=$(HOURLY_TAG_LABEL) . -f Dockerfile.sriov.exporter-release
 	@TOP_DIR=$(TOP_DIR) ./build_post_docker.sh
 
 .PHONY: docker-mock
@@ -86,7 +88,9 @@ azure:
 docker-sriov:
 	@echo "building amd exporter sriov container BASE_IMAGE:$(EXPORTER_SRIOV_BASE_IMAGE), image: $(EXPORTER_SRIOV_IMAGE)"
 	@TOP_DIR=$(TOP_DIR) OS=RHEL9 SRIOV=1 GPUAGENT_FROM_SOURCE=$(GPUAGENT_FROM_SOURCE) GPUAGENT_BUILD_DIR=$(GPUAGENT_BUILD_DIR) ROCPROFILER_BUILD_DIR=$(ROCPROFILER_BUILD_DIR) ./build_prep_docker.sh
-	@docker build --build-arg BASE_IMAGE=$(EXPORTER_SRIOV_BASE_IMAGE) -t $(EXPORTER_SRIOV_IMAGE) --label HOURLY_TAG=$(HOURLY_TAG_LABEL) . -f Dockerfile.sriov.exporter-release
+	# BuildKit for RUN --mount; classic pre-pull so BuildKit resolves the (insecure-registry) base locally.
+	docker pull $(EXPORTER_SRIOV_BASE_IMAGE) || true
+	@DOCKER_BUILDKIT=1 docker build --build-arg BASE_IMAGE=$(EXPORTER_SRIOV_BASE_IMAGE) -t $(EXPORTER_SRIOV_IMAGE) --label HOURLY_TAG=$(HOURLY_TAG_LABEL) . -f Dockerfile.sriov.exporter-release
 	@TOP_DIR=$(TOP_DIR) ./build_post_docker.sh
 
 .PHONY: docker-sriov-ub22
