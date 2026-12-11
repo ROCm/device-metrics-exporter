@@ -1,4 +1,13 @@
+# syntax=docker/dockerfile:1
 ARG BASE_IMAGE=redhat/ubi9-minimal:9.8
+
+FROM scratch AS payload
+COPY ./libgim_amd_smi.so /home/amd/lib/libgim_amd_smi.so
+COPY ./amdsmi.h /usr/include/amdsmi.h
+COPY ./gpuagent ./gpuctl ./metricsclient ./metrics-exporter-ts.sh /home/amd/bin/
+COPY ./amd-metrics-exporter /home/amd/bin/server
+COPY ./entrypoint-host.sh /home/amd/tools/entrypoint.sh
+COPY ./LICENSE /licenses/LICENSE
 
 FROM ${BASE_IMAGE}
 
@@ -13,35 +22,29 @@ RUN microdnf clean all && \
     microdnf update -y && \
     microdnf install -y sudo findutils procps elfutils-libelf cmake kmod file tar \
     python3 python3-pip libcap-devel vim net-tools numactl numactl-libs && \
-    rm -rf /var/cache/yum && rm -rf /var/cache/dnf && microdnf clean all
-
-RUN pip install PyYAML
+    rm -rf /var/cache/yum && rm -rf /var/cache/dnf && microdnf clean all && \
+    pip install PyYAML
 
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/home/amd/bin/:
 ENV GPUAGENT_EVENTS_DISABLE=1
 ENV AGA_SMI_LAZY_INIT=1
 ENV AMD_METRICS_EXPORTER_ENABLE_CPER=1
-RUN mkdir -p /home/amd/bin/
-RUN mkdir -p /home/amd/lib/
-RUN mkdir -p /home/amd/tools/
 
-ADD ./libgim_amd_smi.so /home/amd/lib/libgim_amd_smi.so
-RUN ln -s /home/amd/lib/libgim_amd_smi.so /home/amd/lib/libamdsmi.so
-RUN echo /home/amd/lib > /etc/ld.so.conf.d/amd-gim.conf && ldconfig
+# single layer after the base: CI dockerd uses vfs (full fs copy per layer).
+RUN --mount=type=bind,from=payload,target=/payload \
+    set -e; \
+    mkdir -p /home/amd/bin /home/amd/lib /home/amd/tools /licenses; \
+    cp -a /payload/home/amd/. /home/amd/; \
+    cp -a /payload/usr/include/amdsmi.h /usr/include/amdsmi.h; \
+    cp -a /payload/licenses/. /licenses/; \
+    ln -s /home/amd/lib/libgim_amd_smi.so /home/amd/lib/libamdsmi.so; \
+    echo /home/amd/lib > /etc/ld.so.conf.d/amd-gim.conf; \
+    ldconfig; \
+    chmod +x /home/amd/tools/entrypoint.sh /home/amd/bin/metrics-exporter-ts.sh
+
 ENV LD_LIBRARY_PATH=/home/amd/lib:${LD_LIBRARY_PATH}
 
-ADD ./amdsmi.h /usr/include/amdsmi.h
-ADD ./gpuagent /home/amd/bin/gpuagent
-ADD ./gpuctl /home/amd/bin/gpuctl
-ADD ./amd-metrics-exporter /home/amd/bin/server
-ADD ./metricsclient /home/amd/bin/metricsclient
-ADD ./entrypoint-host.sh /home/amd/tools/entrypoint.sh
-ADD ./LICENSE /licenses/LICENSE
-RUN chmod +x /home/amd/tools/entrypoint.sh
-ADD ./metrics-exporter-ts.sh /home/amd/bin/metrics-exporter-ts.sh
-RUN chmod +x /home/amd/bin/metrics-exporter-ts.sh
-
-LABEL name="amd-device-metrics-exporter-sriov" \ 
+LABEL name="amd-device-metrics-exporter-sriov" \
     maintainer="praveenkumar.shanmugam@amd.com,nitish.bhat@amd.com,yan.sun3@amd.com,shrey.ajmera@amd.com" \
     vendor="Advanced Micro Devices, Inc." \
     version="v1.5.0" \

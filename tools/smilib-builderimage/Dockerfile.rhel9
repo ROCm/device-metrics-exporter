@@ -13,7 +13,7 @@ RUN dnf config-manager --add-repo=https://mirror.stream.centos.org/9-stream/AppS
     rpm --import https://www.centos.org/keys/RPM-GPG-KEY-CentOS-Official && \
     dnf update -y --nobest --allowerasing && dnf install -y --nobest --allowerasing libdrm-devel
 
+# entrypoint.sh is 0755 in git; no chmod layer (vfs full copy)
 ADD tools/smilib-builderimage/entrypoint.sh /usr/src/github.com/entrypoint.sh
-RUN chmod +x /usr/src/github.com/entrypoint.sh
 
 ENTRYPOINT ["/usr/src/github.com/entrypoint.sh"]
