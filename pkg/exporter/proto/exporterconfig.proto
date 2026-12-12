@@ -382,6 +382,10 @@ message ProfilerConfig {
     // set it to 0 to disable
     // only applicable for PTL supported devices
     uint32 PtlDelay = 2;
+    // Sample only the profiler counters needed for the GPU_PROF_* fields
+    // enabled in GPUConfig.Fields. Default false: sample every supported
+    // counter. Export is filtered by GPUConfig.Fields either way.
+    bool SampleConfigured = 3;
 }
 
 message HealthServiceConfig {

@@ -1,0 +1,6 @@
+# repo-root build contexts (smilib/gimlib/rocprofiler builders): keep build
+# outputs (build/rocm-tarball is ~10GB) out of the legacy-builder context upload.
+.git
+build
+bin
+docker/*.tar.gz

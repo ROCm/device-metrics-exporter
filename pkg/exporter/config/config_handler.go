@@ -324,6 +324,7 @@ func (c *ConfigHandler) GetProfilerConfig() *exportermetrics.ProfilerConfig {
 			return &exportermetrics.ProfilerConfig{
 				SamplingInterval: samplingInterval,
 				PtlDelay:         ptlDelay,
+				SampleConfigured: profilerCfg.GetSampleConfigured(),
 			}
 		}
 	}
