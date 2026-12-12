@@ -19,8 +19,12 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
   ca-certificates curl gnupg wget && \
   apt-get clean && rm -rf /var/lib/apt/lists/*
 
-ADD docker/install-rocm-tarball.sh /usr/local/bin/install-rocm-tarball.sh
-RUN chmod +x /usr/local/bin/install-rocm-tarball.sh
+COPY --chmod=755 docker/install-rocm-tarball.sh /usr/local/bin/install-rocm-tarball.sh
+
+# libatomic1: librocprofiler-sdk.so runtime dep, for entrypoint.sh to bundle.
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+  libatomic1 && apt-get clean && rm -rf /var/lib/apt/lists/*
+ADD tools/rocprofiler-libbuilder/entrypoint.sh /usr/src/github.com/entrypoint.sh
 
 # tarball data bind-mounted from the `rocm-tarball` context (downloaded
 # once on host); install script reads the local file. wget stays for the else-branch
@@ -41,9 +45,4 @@ RUN --mount=type=bind,from=rocm-tarball,source=therock.tar.gz,target=/tmp/rocm.t
       apt-get clean && rm -rf /var/lib/apt/lists/*; \
    fi
 
-# libatomic1: librocprofiler-sdk.so runtime dep, for entrypoint.sh to bundle.
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-  libatomic1 && apt-get clean && rm -rf /var/lib/apt/lists/*
-
-ADD tools/rocprofiler-libbuilder/entrypoint.sh /usr/src/github.com/entrypoint.sh
 ENTRYPOINT ["/usr/src/github.com/entrypoint.sh"]

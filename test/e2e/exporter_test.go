@@ -26,6 +26,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1516,6 +1517,9 @@ func (s *E2ESuite) Test030SlurmLabelsSurviveGpuagentRestart(c *C) {
 	// no -t on docker exec: there is no TTY here, and with -it the command
 	// never runs
 	name := s.e2eConfig.ContainerName
+	// gpu_ids the exporter knows; GPUs the restarted mock adds or drops are
+	// not part of this test
+	known := unquotedIDs(s.gpuFields())
 	failures := s.exporterLogCount(agentDownLog)
 	s.tu.LocalCommandOutput(fmt.Sprintf("docker exec %v pkill gpuagent", name))
 	assert.Eventually(c, func() bool {
@@ -1526,14 +1530,16 @@ func (s *E2ESuite) Test030SlurmLabelsSurviveGpuagentRestart(c *C) {
 		return jobsMatch(s.jobIDsByGPU(), map[string]string{gpuA: "742"})
 	}, 60*time.Second, 2*time.Second, "job 742 labels after the gpuagent restart")
 	// the restarted mock agent can enumerate a different GPU set: take the
-	// second GPU from the ones it reports now
-	ids := unquotedIDs(s.agentGPUFields(c))
-	for i := len(ids) - 1; i >= 0; i-- {
-		if ids[i] != gpuA {
-			gpuB = ids[i]
-			break
+	// second GPU from the gpu_ids known before and still reported now
+	gpuB = ""
+	assert.Eventually(c, func() bool {
+		for _, id := range s.agentGPUIndexes() {
+			if id != gpuA && slices.Contains(known, id) {
+				gpuB = id
+			}
 		}
-	}
+		return gpuB != ""
+	}, 60*time.Second, 2*time.Second, "no second GPU known before and after the gpuagent restart")
 
 	want := map[string]string{gpuA: "742", gpuB: "743"}
 	s.copySlurmJob(c, "743", gpuB)

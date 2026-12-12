@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -532,17 +533,25 @@ func (ga *GPUAgentGPUClient) initFieldConfig(config *exportermetrics.GPUMetricCo
 	}
 }
 
-// getAllSupportedProfilerFields returns a list of all profiler metric field aliases
-func (ga *GPUAgentGPUClient) getAllSupportedProfilerFields() []string {
+// extra counters for exporter-derived fields
+var profilerDerivedDeps = map[string][]string{
+	exportermetrics.GPUMetricField_GPU_PROF_OCCUPANCY_ELAPSED.String(): {"GRBM_GUI_ACTIVE"},
+}
+
+// sorted+deduped: stream reconfigure compares with slices.Equal; aliases are shared
+func (ga *GPUAgentGPUClient) getProfilerFields(sampleAll bool) []string {
+	ga.exportFieldMapMu.RLock()
+	defer ga.exportFieldMapMu.RUnlock()
 	profilerFields := []string{}
-	for f := range ga.fieldMetricsMap {
-		if meta, ok := ga.fieldMetricsMap[f]; ok {
-			if meta.Alias != "" {
-				profilerFields = append(profilerFields, meta.Alias)
-			}
+	for f, meta := range ga.fieldMetricsMap {
+		if meta.Alias == "" || (!sampleAll && !ga.exportFieldMap[f]) {
+			continue
 		}
+		profilerFields = append(profilerFields, meta.Alias)
+		profilerFields = append(profilerFields, profilerDerivedDeps[f]...)
 	}
-	return profilerFields
+	slices.Sort(profilerFields)
+	return slices.Compact(profilerFields)
 }
 
 func (ga *GPUAgentGPUClient) initFieldMetricsMap() {
@@ -766,26 +775,11 @@ func (ga *GPUAgentGPUClient) initProfilerMetricsField() {
 			ga.rocpclient.SetPtlDelay(profilerConfig.GetPtlDelay())
 		}
 
-		/* TBD: greedy packing fails if we pick and choose fields here
-		/* Need to revisit later
-		// only query enabled fields
-		profilerFields := []string{}
-
-		for f, enabled := range ga.exportFieldMap {
-			if !enabled {
-				continue
-			}
-			if meta, ok := ga.fieldMetricsMap[f]; ok {
-				if meta.Alias != "" {
-					profilerFields = append(profilerFields, meta.Alias)
-				}
-			}
+		sampleConfigured := profilerConfig.GetSampleConfigured()
+		if sampleConfigured {
+			logger.Log.Printf("ProfilerConfig.SampleConfigured set: sampling only configured profiler counters")
 		}
-		*/
-
-		// for PTL mode, enable all profiler fields and mask out in exporter
-		profilerFields := ga.getAllSupportedProfilerFields()
-		ga.rocpclient.SetFields(profilerFields)
+		ga.rocpclient.SetFields(ga.getProfilerFields(!sampleConfigured))
 		return
 	}
 	// to avoid exporting when disabled
