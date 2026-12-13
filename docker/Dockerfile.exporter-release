@@ -25,8 +25,9 @@ ARG GPUAGENT_COMMIT=49050ccfc6cdeff3e2834965a2cbb8f4e7a946db
 # 1 = re-extract amdsmi from the (~10GB) ROCm therock tarball
 ARG AMDSMI_FROM_TARBALL=0
 ARG ROCM_TARBALL_URL=
-ARG GO_VERSION=1.27.3
-ARG GO_SHA256=65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40
+# Go for the gpuagent build; keep in step with the `go` line in go.mod.
+ARG GO_VERSION=1.27.5
+ARG GO_SHA256=174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91
 
 # build toolchain (full ubi9 has dnf/yum) + go
 RUN dnf install -y --allowerasing \
