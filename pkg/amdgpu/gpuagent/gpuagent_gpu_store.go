@@ -428,23 +428,36 @@ var highResProfilerFieldSet = func() map[string]struct{} {
 // into store: one Sample per (row, field), field keyed by metric name. Additive —
 // the GaugeVecs are left untouched.
 func (ga *GPUAgentGPUClient) publishGPUMetricsToStore(store snapshotstore.StoreWriter) error {
-	return ga.mirrorGPUFamiliesToStore(store, nil)
+	keys, err := ga.mirrorGPUFamiliesToStore(store, nil)
+	if err != nil || store == nil {
+		return err
+	}
+	// Update only merges; drop rows (e.g. exited process_id) not rewritten
+	stale := map[string]struct{}{}
+	for k := range ga.storeKeys {
+		if _, ok := keys[k]; !ok {
+			stale[k] = struct{}{}
+		}
+	}
+	store.DeleteDevices(stale)
+	ga.storeKeys = keys
+	return nil
 }
 
 // mirrorGPUFamiliesToStore mirrors the populated GPU GaugeVec families into the
 // store, one Sample per (row, field). When skip is non-nil, families whose base
 // name it returns true for are excluded (the high-res slow writer passes the watch
 // set so those stay owned by the stream writer). The node slot is always written.
-func (ga *GPUAgentGPUClient) mirrorGPUFamiliesToStore(store snapshotstore.StoreWriter, skip func(field string) bool) error {
+func (ga *GPUAgentGPUClient) mirrorGPUFamiliesToStore(store snapshotstore.StoreWriter, skip func(field string) bool) (map[string]struct{}, error) {
 	if store == nil {
-		return nil
+		return nil, nil
 	}
 	// Write the node slot first (if enabled), independent of introspection.
 	ga.writeGPUNodeSlot(store)
 
 	fams, err := ga.gatherGPUFamilies()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	workloadSkip := ga.workloadLabelKeys()
 	byDevice := map[string]map[string]snapshotstore.Sample{}
@@ -472,10 +485,12 @@ func (ga *GPUAgentGPUClient) mirrorGPUFamiliesToStore(store snapshotstore.StoreW
 			}
 		}
 	}
+	keys := make(map[string]struct{}, len(byDevice))
 	for key, fields := range byDevice {
 		store.Update(key, fields)
+		keys[key] = struct{}{}
 	}
-	return nil
+	return keys, nil
 }
 
 // NeedsPerScrapePull reports whether this GPU client serves /metrics via the
@@ -505,11 +520,8 @@ func (ga *GPUAgentClient) NeedsPerScrapePull() bool {
 // (Approach 1 singleflight), then mirrors the populated GaugeVecs into the store.
 func (ga *GPUAgentGPUClient) fetchMetricsOnce(ctx context.Context) error {
 	return gpuPullDeduper.FetchOnce(gpuFetchKey, func() error {
-		// reset before refill: a GaugeVec keeps old label sets, so a finished
-		// job would stay on its GPU's series. Hold pullMu so a concurrent
-		// scrape never sees the gauges half refilled.
+		// pullMu: scrapes never see the gauges half refilled
 		ga.pullMu.Lock()
-		_ = ga.ResetMetrics()
 		err := ga.getMetricsAll(ctx)
 		ga.pullMu.Unlock()
 		if err != nil {
