@@ -33,7 +33,8 @@ ExecStop=/bin/kill -15 $MAINPID
 #ExecStopPost=
 
 # Resource limits
-MemoryHigh=1G
+# not MemoryHigh: it throttles a leak into a hang instead of a restart
+MemoryMax=1G
 CPUQuota=50%
 
 # StandardOutput=journal
