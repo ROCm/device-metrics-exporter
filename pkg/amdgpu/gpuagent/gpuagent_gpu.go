@@ -158,7 +158,8 @@ type GPUAgentGPUClient struct {
 	// pullMu: write-held while a pull refresh resets and refills the GPU
 	// gauges; read-held while /metrics builds descriptors from them
 	pullMu                sync.RWMutex
-	metrics               *GpuMetrics // client specific metrics
+	storeKeys             map[string]struct{} // rows written by the last pull
+	metrics               *GpuMetrics         // client specific metrics
 	enableAfidMetrics     bool
 	enableProfileMetrics  bool
 	gpuclient             amdgpu.GPUSvcClient
@@ -350,7 +351,7 @@ func (ga *GPUAgentGPUClient) initialStorePopulate() {
 	afidField := strings.ToLower(exportermetrics.GPUMetricField_GPU_AFID_ERRORS.String())
 	skip := func(field string) bool { return field == afidField }
 	if store := ga.gpuHandler.mh.GetStore(); store != nil {
-		if err := ga.mirrorGPUFamiliesToStore(store, skip); err != nil {
+		if _, err := ga.mirrorGPUFamiliesToStore(store, skip); err != nil {
 			logger.Log.Printf("high-res initial store mirror failed: %v", err)
 		}
 	}
@@ -583,6 +584,8 @@ func (ga *GPUAgentGPUClient) getMetricsAll(ctx context.Context) error {
 	// the high-res workload-label ticker drives concurrently; guard the write.
 	ga.setK8PodInfoMap(podInfo)
 
+	// after the early returns: dropStaleGPUTelemetry needs the last rows on failure
+	_ = ga.ResetMetrics()
 	nonGpuLabels := ga.populateLabelsFromGPU(nil, nil, nil)
 	ga.metrics.gpuNodesTotal.With(nonGpuLabels).Set(float64(len(resp.Response)))
 	for _, gpu := range resp.Response {

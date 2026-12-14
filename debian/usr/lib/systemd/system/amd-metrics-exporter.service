@@ -33,7 +33,8 @@ ExecStop=/bin/kill -15 $MAINPID
 #ExecStopPost=
 
 # Resource limits (profiler requires more burst resource)
-MemoryHigh=4G
+# not MemoryHigh: it throttles a leak into a hang instead of a restart
+MemoryMax=4G
 CPUQuota=100%
 
 # StandardOutput=journal

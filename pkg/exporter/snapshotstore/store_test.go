@@ -349,3 +349,27 @@ func TestUpdateIfChangedWritesOnce(t *testing.T) {
 		t.Fatal("UpdateIfChanged re-stored the unchanged new value")
 	}
 }
+
+func TestDeleteDevices(t *testing.T) {
+	st := New()
+	st.Update("gpu0", map[string]Sample{"gpu_clock": {Value: 1}})
+	st.Update("gpu0|pid=1", map[string]Sample{"gpu_process_cu_occupancy": {Value: 10}})
+	st.Update("nic0", map[string]Sample{"nic_rx": {Value: 2}})
+	e := st.Epoch()
+
+	st.DeleteDevices(map[string]struct{}{"gpu0|pid=1": {}, "missing": {}})
+	if st.Snapshot("gpu0|pid=1") != nil {
+		t.Fatalf("listed slot must be removed")
+	}
+	if st.Snapshot("gpu0") == nil || st.Snapshot("nic0") == nil {
+		t.Fatalf("unlisted slots must be kept")
+	}
+	if st.Epoch() == e {
+		t.Fatalf("removal must bump the hot-cell epoch")
+	}
+	e = st.Epoch()
+	st.DeleteDevices(map[string]struct{}{"missing": {}})
+	if st.Epoch() != e || len(st.Devices()) != 2 {
+		t.Fatalf("deleting only missing keys must be a no-op")
+	}
+}
