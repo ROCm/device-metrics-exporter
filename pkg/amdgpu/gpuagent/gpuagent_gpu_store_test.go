@@ -19,6 +19,7 @@ package gpuagent
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -108,4 +109,127 @@ func TestGPUStoreNodeTotalSeeded(t *testing.T) {
 		}
 	}
 	assert.Assert(t, found, "descriptor for %s must always be present", gpuNodesTotalField)
+}
+
+// TestGPUStoreDropsExitedProcessRows: each pull must drop store rows of exited
+// processes; only live process_ids stay.
+func TestGPUStoreDropsExitedProcessRows(t *testing.T) {
+	teardown := setupTest(t)
+	defer teardown(t)
+
+	ga := getNewAgent(t)
+	defer ga.Close()
+	assert.NilError(t, ga.InitConfigs())
+	assert.NilError(t, ga.UpdateMetricsStats(context.Background()))
+
+	gpu := gpuClientFrom(t, ga)
+	procField := exportermetrics.GPUMetricField_GPU_PROCESS_CU_OCCUPANCY.String()
+	gpu.exportFieldMapMu.Lock()
+	gpu.exportFieldMap[procField] = true
+	gpu.exportFieldMapMu.Unlock()
+	resp, _, err := gpu.getGPUs(gpu.gCache.gpuGetFilter, &gpu.gCache.metricsCache)
+	assert.NilError(t, err)
+	labels := gpu.populateLabelsFromGPU(nil, resp.Response[0], nil)
+
+	store := mh.GetStore()
+	pids := func() map[string]bool {
+		out := map[string]bool{}
+		for _, snap := range store.Snapshots() {
+			if s, ok := snap.Get(strings.ToLower(procField)); ok {
+				out[s.Labels["process_id"]] = true
+			}
+		}
+		return out
+	}
+	for i := 1; i <= 50; i++ {
+		gpu.metrics.gpuProcessCuOcc.Reset()
+		pid := fmt.Sprintf("%d", 1000+i)
+		labels["process_id"] = pid
+		gpu.metrics.gpuProcessCuOcc.With(labels).Set(10)
+		assert.NilError(t, gpu.publishGPUMetricsToStore(store))
+		got := pids()
+		assert.Assert(t, len(got) == 1 && got[pid], "round %d: want only %s, got %v", i, pid, got)
+	}
+}
+
+// TestGPUPullResetsGauges: a GaugeVec row from an exited process must not
+// survive the next pull, in the gauges or the store.
+func TestGPUPullResetsGauges(t *testing.T) {
+	teardown := setupTest(t)
+	defer teardown(t)
+
+	ga := getNewAgent(t)
+	defer ga.Close()
+	assert.NilError(t, ga.InitConfigs())
+	assert.NilError(t, ga.UpdateMetricsStats(context.Background()))
+
+	gpu := gpuClientFrom(t, ga)
+	procField := exportermetrics.GPUMetricField_GPU_PROCESS_CU_OCCUPANCY.String()
+	gpu.exportFieldMapMu.Lock()
+	gpu.exportFieldMap[procField] = true
+	gpu.exportFieldMapMu.Unlock()
+	resp, _, err := gpu.getGPUs(gpu.gCache.gpuGetFilter, &gpu.gCache.metricsCache)
+	assert.NilError(t, err)
+	labels := gpu.populateLabelsFromGPU(nil, resp.Response[0], nil)
+	labels["process_id"] = "424242"
+	gpu.metrics.gpuProcessCuOcc.With(labels).Set(10)
+	assert.NilError(t, gpu.publishGPUMetricsToStore(mh.GetStore()))
+
+	stale := func() (gauge, store int) {
+		fams, err := gpu.gatherGPUFamilies()
+		assert.NilError(t, err)
+		for _, mf := range fams {
+			for _, m := range mf.GetMetric() {
+				for _, lp := range m.GetLabel() {
+					if lp.GetName() == "process_id" && lp.GetValue() == "424242" {
+						gauge++
+					}
+				}
+			}
+		}
+		for _, snap := range mh.GetStore().Snapshots() {
+			if s, ok := snap.Get(strings.ToLower(procField)); ok && s.Labels["process_id"] == "424242" {
+				store++
+			}
+		}
+		return
+	}
+	g, s := stale()
+	assert.Assert(t, g == 1 && s == 1, "precondition (gauge=%d store=%d)", g, s)
+	assert.NilError(t, ga.UpdateMetricsStats(context.Background()))
+	g, s = stale()
+	assert.Equal(t, g, 0, "stale gauge row must be reset")
+	assert.Equal(t, s, 0, "stale store row must be dropped")
+}
+
+// TestGPUFailedFetchDropsTelemetry: a fetch that fails after GPUGet must still
+// let dropStaleGPUTelemetry clear the served telemetry (gauges not yet reset).
+func TestGPUFailedFetchDropsTelemetry(t *testing.T) {
+	teardown := setupTest(t)
+	defer teardown(t)
+
+	ga := getNewAgent(t)
+	defer ga.Close()
+	assert.NilError(t, ga.InitConfigs())
+	assert.NilError(t, ga.UpdateMetricsStats(context.Background()))
+	gpu := gpuClientFrom(t, ga)
+	store := mh.GetStore()
+	telemetry := func() int {
+		n := 0
+		for _, snap := range store.Snapshots() {
+			snap.Range(func(field string, _ snapshotstore.Sample) bool {
+				if field != gpuHealthField && field != gpuNodesTotalField {
+					n++
+				}
+				return true
+			})
+		}
+		return n
+	}
+	assert.Assert(t, telemetry() > 0, "precondition: telemetry published")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	assert.Assert(t, gpu.fetchMetricsOnce(ctx) != nil, "cancelled fetch must fail")
+	assert.Equal(t, telemetry(), 0, "stale GPU telemetry must not be served after a failed fetch")
 }

@@ -24,6 +24,10 @@
 
 ### Issues Fixed
 
+- **Exporter no longer grows in memory and stops serving `/metrics` on busy nodes**
+  - Metric entries for exited GPU processes and finished jobs were never removed, so on busy nodes the exporter's memory grew until the systemd `MemoryHigh` limit throttled it and `/metrics` stopped responding.
+  - Stale entries are now removed on every collection, and the exporter and GPU Agent systemd units use `MemoryMax`, so a service that hits its memory limit is restarted instead of hanging.
+
 ### Known Issues
 
 ## v1.5.4

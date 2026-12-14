@@ -62,6 +62,8 @@ type StoreWriter interface {
 	// exactly slots, for writers whose devices come and go (one slot per
 	// workload cgroup).
 	ReplaceOwned(prefix string, slots map[string]map[string]Sample)
+	// DeleteDevices removes the given slots.
+	DeleteDevices(keys map[string]struct{})
 	// RegisterHot publishes a hot sample for (deviceKey, field) and returns its
 	// cell; the caller then updates the value in place with HotCell.Set.
 	RegisterHot(deviceKey, field string, labels prometheus.Labels, v float64, tsUs int64) *HotCell
@@ -307,6 +309,27 @@ func (s *Store) ReplaceOwned(prefix string, slots map[string]map[string]Sample) 
 		slot := &deviceSlot{}
 		slot.ptr.Store(newDeviceSnapshot(fields))
 		nm[k] = slot
+	}
+	s.devices.Store(&nm)
+	s.epoch.Add(1)
+}
+
+// DeleteDevices removes the given slots; missing keys are ignored.
+func (s *Store) DeleteDevices(keys map[string]struct{}) {
+	if len(keys) == 0 {
+		return
+	}
+	s.growMu.Lock()
+	defer s.growMu.Unlock()
+	old := *s.devices.Load()
+	nm := make(map[string]*deviceSlot, len(old))
+	for k, v := range old {
+		if _, del := keys[k]; !del {
+			nm[k] = v
+		}
+	}
+	if len(nm) == len(old) {
+		return
 	}
 	s.devices.Store(&nm)
 	s.epoch.Add(1)
