@@ -101,6 +101,11 @@ GOINSECURE='github.com, google.golang.org, golang.org'
 # applies a GOFLAGS flag to commands that recognize it, so this is safe for go mod etc.
 GOFLAGS := -buildvcs=false
 export GOFLAGS
+# Go version for every build is the `go` line in go.mod (single source of truth).
+# The builder image's Go is only a minimum: with GOTOOLCHAIN=auto (Go's default),
+# a newer go.mod version makes go download and use that exact toolchain, so a Go
+# patch bump only needs a go.mod change, not a new builder image.
+GO_VERSION := $(shell sed -n 's/^go //p' $(TOP_DIR)/go.mod)
 GO_BUILD_TAGS ?=
 BUILD_DATE ?= $(shell date   +%Y-%m-%dT%H:%M:%S%z)
 GIT_COMMIT ?= $(shell git rev-list -1 HEAD --abbrev-commit)
@@ -392,7 +397,9 @@ $(ROCM_COMMIT_FILE): $(ROCM_TARBALL_PATH)
 .PHONY: gpuagent-build
 gpuagent-build: $(GPUAGENT_BUILD_STAMP)
 
-$(GPUAGENT_BUILD_STAMP): $(ROCM_TARBALL_DEP)
+# The Dockerfile pins the gpuagent stage's Go toolchain and GPUAGENT_COMMIT, so
+# editing it must rebuild the binaries in an already-built checkout.
+$(GPUAGENT_BUILD_STAMP): $(ROCM_TARBALL_DEP) $(TOP_DIR)/docker/Dockerfile.exporter-release
 	@echo "Building shared gpuagent binaries from source (GPUAGENT_FROM_SOURCE=1, AMDSMI_FROM_TARBALL=$(AMDSMI_FROM_TARBALL))"
 	# Stage the amdsmi header/lib + gpuagent patches the gpuagent-build stage
 	# COPYs from the docker/ build context. In tarball mode the stage overrides
@@ -711,7 +718,7 @@ mod:
 	@touch ${TOP_DIR}/libamdsmi/go.mod
 	@echo "setting up go mod packages"
 	@go mod tidy
-	@go mod edit -go=1.27.3
+	@go mod edit -go=$(GO_VERSION)
 	#CVE-2026-78669 - amd-metrics-exporter
 	@go mod edit -replace golang.org/x/net@v0.58.0=golang.org/x/net@v0.60.0
 	#CVE-2026-33186, CVE-2026-84304, CVE-2026-84445, GHSA-hrxh-6v49-42gf, CVE-2026-84303

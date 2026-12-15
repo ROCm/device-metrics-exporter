@@ -1,6 +1,6 @@
 module github.com/ROCm/device-metrics-exporter
 
-go 1.27.3
+go 1.27.5
 
 require (
 	github.com/alta/protopatch v0.5.3
