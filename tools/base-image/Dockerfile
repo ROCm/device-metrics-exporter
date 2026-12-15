@@ -31,7 +31,8 @@ RUN apt-get update && apt-get install -y \
   make python3 python3-sphinx python3-pip aspell aspell-en nodejs \
   git && apt-get clean && rm -rf /var/lib/apt/lists/*
 
-# download go1.27.3
+# download go1.27.3: the minimum toolchain only. Builds use the `go` version
+# in go.mod (GOTOOLCHAIN=auto fetches it), so Go bumps do not need a new image.
 ENV DOCKER_BUILDKIT=0
 RUN wget https://go.dev/dl/go1.27.3.linux-amd64.tar.gz && \
     tar -C /usr/local -xzf go1.27.3.linux-amd64.tar.gz && \
