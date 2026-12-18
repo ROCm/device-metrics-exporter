@@ -139,7 +139,7 @@ GIMSMI_COMMIT ?= 9.1.0.K
 # requires a full SHA (abbreviated SHAs are rejected by the remote).
 GPUAGENT_REPO ?= https://github.com/ROCm/gpu-agent.git
 GPUAGENT_BRANCH ?= main
-GPUAGENT_COMMIT ?= 49050ccfc6cdeff3e2834965a2cbb8f4e7a946db
+GPUAGENT_COMMIT ?= 1ee93b61e361c5e308f95eba72d5e95c37cecbf7
 
 # authoritative ROCm tarball defaults (not overridden in dev.env).
 # ROCM_VERSION must match the tarball's version string (extracts to
