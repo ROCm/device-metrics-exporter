@@ -399,16 +399,16 @@ func (ga *GPUAgentGPUClient) reconcileHighRes() {
 	}
 	ga.hrMu.Lock()
 	defer ga.hrMu.Unlock()
-	var periods [2]uint32
+	var periodMs uint32
 	desired := ga.gpuHandler.mh.IsHighResolution()
 	running := ga.hrCancel != nil
 	if desired {
-		periods[0], periods[1] = ga.gpuHandler.mh.GetHighResWatchPeriods()
+		periodMs, _ = ga.gpuHandler.mh.GetHighResWatchPeriods()
 	}
-	// watch periods are create-time only, so a change restarts the feed
-	if desired && running && periods != ga.hrPeriodsRunning {
-		logger.Log.Printf("high-res: watch periods changed %dms/%ds -> %dms/%ds, restarting GPUWatch feed",
-			ga.hrPeriodsRunning[0], ga.hrPeriodsRunning[1], periods[0], periods[1])
+	// the watch period is create-time only, so a change restarts the feed
+	if desired && running && periodMs != ga.hrPeriodRunning {
+		logger.Log.Printf("high-res: watch period changed %dms -> %dms, restarting GPUWatch feed",
+			ga.hrPeriodRunning, periodMs)
 		ga.teardownHighResLocked()
 		running = false
 	}
@@ -418,7 +418,7 @@ func (ga *GPUAgentGPUClient) reconcileHighRes() {
 		done := make(chan struct{})
 		ga.hrCancel = cancel
 		ga.hrDone = done
-		ga.hrPeriodsRunning = periods
+		ga.hrPeriodRunning = periodMs
 		go ga.runHighResFeed(hrCtx, done)
 		logger.Log.Printf("high-resolution ENABLED: GPUWatch feed started (gpuagent SMI persistent)")
 	case !desired && running:
@@ -436,8 +436,8 @@ func (ga *GPUAgentGPUClient) reconcileHighRes() {
 // next reconnect attempt, bounding the churn when gpuagent is down.
 const highResReconnectBackoff = 5 * time.Second
 
-// highResFallbackFastPeriodMs is the GPUWatch fast period used when gpuagent
-// rejects a sub-second FastPeriodMs (a gpuagent without millisecond support).
+// highResFallbackFastPeriodMs is the GPUWatch period used when gpuagent
+// rejects a sub-second FastPollingPeriod (a gpuagent without millisecond support).
 const highResFallbackFastPeriodMs uint32 = 1000
 
 // highResPeriodRejected reports whether gpuagent rejected a sub-second period
@@ -654,15 +654,14 @@ func (ga *GPUAgentGPUClient) StartHighRes(ctx context.Context) error {
 	// instance, or a reconnect) so create starts from a clean slate and never
 	// duplicates.
 	ga.deleteHighResWatch(ctx)
-	// Periods are create-time only: gpuagent keeps one set for the single watch
-	// object, so a retune must delete and recreate it.
-	fastMs, slowSecs := ga.gpuHandler.mh.GetHighResWatchPeriods()
+	// The period is create-time only, so a retune must delete and recreate the
+	// watch; gpuagent fixes the ECC/XGMI refresh at max(period, 5 s).
+	fastMs, _ := ga.gpuHandler.mh.GetHighResWatchPeriods()
 	spec := &amdgpu.GPUWatchSpec{
-		Id:             watchID[:],
-		GPU:            gpuIDs,
-		Attribute:      highResWatchAttrs,
-		FastPeriodMs:   fastMs,
-		SlowPeriodSecs: slowSecs,
+		Id:                watchID[:],
+		GPU:               gpuIDs,
+		Attribute:         highResWatchAttrs,
+		FastPollingPeriod: fastMs,
 	}
 	resp, err := ga.watchclient.GPUWatchCreate(ctx,
 		&amdgpu.GPUWatchRequest{Spec: []*amdgpu.GPUWatchSpec{spec}})
@@ -670,14 +669,14 @@ func (ga *GPUAgentGPUClient) StartHighRes(ctx context.Context) error {
 		return err
 	}
 	if st := resp.GetApiStatus(); st != amdgpu.ApiStatus_API_STATUS_OK {
-		if spec.FastPeriodMs >= highResFallbackFastPeriodMs || !highResPeriodRejected(st) {
+		if spec.FastPollingPeriod >= highResFallbackFastPeriodMs || !highResPeriodRejected(st) {
 			return fmt.Errorf("GPUWatchCreate: %v", st)
 		}
 		// fall back to 1000 ms for this session; reconnects retry the period
-		logger.Log.Printf("high-res: gpuagent rejected FastPeriodMs=%d (%v); recreating GPUWatch at %d ms",
-			spec.FastPeriodMs, st, highResFallbackFastPeriodMs)
+		logger.Log.Printf("high-res: gpuagent rejected FastPollingPeriod=%d (%v); recreating GPUWatch at %d ms",
+			spec.FastPollingPeriod, st, highResFallbackFastPeriodMs)
 		ga.deleteHighResWatch(ctx)
-		spec.FastPeriodMs = highResFallbackFastPeriodMs
+		spec.FastPollingPeriod = highResFallbackFastPeriodMs
 		resp, err = ga.watchclient.GPUWatchCreate(ctx,
 			&amdgpu.GPUWatchRequest{Spec: []*amdgpu.GPUWatchSpec{spec}})
 		if err != nil {
@@ -687,8 +686,8 @@ func (ga *GPUAgentGPUClient) StartHighRes(ctx context.Context) error {
 			return fmt.Errorf("GPUWatchCreate: %v", st)
 		}
 	}
-	ga.hrFastMs.Store(spec.FastPeriodMs)
-	ga.signalHighResTier(ctx, spec.FastPeriodMs)
+	ga.hrFastMs.Store(spec.FastPollingPeriod)
+	ga.signalHighResTier(ctx, spec.FastPollingPeriod)
 	// new session: the first frame rebuilds the per-GPU state cache
 	ga.hrHot = nil
 	stream, err := ga.watchclient.GPUWatchSubscribe(ctx,
@@ -696,8 +695,8 @@ func (ga *GPUAgentGPUClient) StartHighRes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	logger.Log.Printf("high-res: GPUWatch subscribed for %d GPU(s), %d attrs, fast %d ms, slow %d s",
-		len(gpuIDs), len(highResWatchAttrs), spec.FastPeriodMs, spec.SlowPeriodSecs)
+	logger.Log.Printf("high-res: GPUWatch subscribed for %d GPU(s), %d attrs, period %d ms",
+		len(gpuIDs), len(highResWatchAttrs), spec.FastPollingPeriod)
 
 	// Consume inline: blocks until the stream fails or ctx is cancelled, returning
 	// control to runHighResFeed to drop stale telemetry and reconnect.

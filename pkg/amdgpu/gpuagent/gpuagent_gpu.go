@@ -231,9 +231,8 @@ type GPUAgentGPUClient struct {
 	// high-res connection state) is fully stopped before a subsequent enable spawns
 	// a new one — no two reconnect goroutines ever touch that state concurrently.
 	hrDone chan struct{}
-	// hrPeriodsRunning is the running feed's (fastMs, slowSecs); guarded by
-	// hrMu.
-	hrPeriodsRunning [2]uint32
+	// hrPeriodRunning is the running feed's period in ms; guarded by hrMu.
+	hrPeriodRunning uint32
 	// hrFastMs is the fast period gpuagent accepted (1000 after a sub-second
 	// rejection).
 	hrFastMs atomic.Uint32
