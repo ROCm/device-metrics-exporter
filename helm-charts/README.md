@@ -28,6 +28,7 @@ Kubernetes: `>= 1.29.0-0`
 | image.pullSecrets | string | `""` | metrics exporter image pullSecret name |
 | image.repository | string | `"docker.io/rocm/device-metrics-exporter"` | repository URL for the metrics exporter image |
 | image.tag | string | `"v1.5.6"` | metrics exporter image tag |
+| initContainerSecurityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true,"runAsGroup":65534,"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}}` | securityContext for the driver-init container, which only checks that the driver's sysfs directories exist. Setting `privileged: true` also needs `allowPrivilegeEscalation: null`; the other defaults still apply. |
 | kubelet | object | `{"podResourceAPISocketPath":"/var/lib/kubelet/pod-resources"}` | kubelet configuration |
 | kubelet.podResourceAPISocketPath | string | `"/var/lib/kubelet/pod-resources"` | host path for kubelet pod-resources directory (optional)    - vanilla k8s kubelet path: /var/lib/kubelet/pod-resources    - micro k8s kubelet path: /var/snap/microk8s/common/var/lib/kubelet/pod-resources/    - default to /var/lib/kubelet/pod-resources |
 | monitor | object | `{"resources":{"gpu":true,"nic":false}}` | monitoring configuration |
