@@ -109,18 +109,17 @@ func createStatus(st amdgpu.ApiStatus, got *[]*amdgpu.GPUWatchSpec) func(context
 
 var errStopAfterCreate = errors.New("stop after create")
 
-func TestHighResSpecCarriesFastPeriodMs(t *testing.T) {
+func TestHighResSpecCarriesFastPollingPeriod(t *testing.T) {
 	tcase := setupTest(t)
 	defer tcase(t)
 
 	for _, tc := range []struct {
-		name     string
-		fields   string
-		wantMs   uint32
-		wantSlow uint32
+		name   string
+		fields string
+		wantMs uint32
 	}{
-		{"ms 10", `"FastPeriodMs":10,"SlowPeriodSecs":30`, 10, 30},
-		{"secs 5 only", `"FastPeriodSecs":5,"SlowPeriodSecs":30`, 5000, 30},
+		{"ms 10", `"FastPeriodMs":10,"SlowPeriodSecs":30`, 10},
+		{"secs 5 only", `"FastPeriodSecs":5,"SlowPeriodSecs":30`, 5000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFastPeriodClient(t, hrCfg(tc.fields))
@@ -137,8 +136,7 @@ func TestHighResSpecCarriesFastPeriodMs(t *testing.T) {
 			assert.Equal(t, f.gc.StartHighRes(ctx), errStopAfterCreate)
 			assert.Equal(t, len(specs), 1)
 			spec := specs[0]
-			assert.Equal(t, spec.GetFastPeriodMs(), tc.wantMs)
-			assert.Equal(t, spec.GetSlowPeriodSecs(), tc.wantSlow)
+			assert.Equal(t, spec.GetFastPollingPeriod(), tc.wantMs)
 			assert.DeepEqual(t, spec.GetAttribute(), highResWatchAttrs)
 			for _, a := range spec.GetAttribute() {
 				assert.Assert(t, a != amdgpu.GPUWatchAttrId_GPU_WATCH_ATTR_ID_FIRMWARE_TIMESTAMP &&
@@ -183,12 +181,11 @@ func TestHighResSubSecondFallback(t *testing.T) {
 			defer cancel()
 			assert.Equal(t, f.gc.StartHighRes(ctx), errStopAfterCreate)
 			assert.Equal(t, len(specs), 2)
-			assert.Equal(t, specs[0].GetFastPeriodMs(), uint32(10))
-			assert.Equal(t, specs[1].GetFastPeriodMs(), uint32(1000))
-			assert.Equal(t, specs[1].GetSlowPeriodSecs(), uint32(30))
+			assert.Equal(t, specs[0].GetFastPollingPeriod(), uint32(10))
+			assert.Equal(t, specs[1].GetFastPollingPeriod(), uint32(1000))
 			assert.DeepEqual(t, specs[1].GetGPU(), specs[0].GetGPU())
 			assert.Equal(t, f.gc.hrFastMs.Load(), uint32(1000))
-			assert.Assert(t, strings.Contains(buf.String(), "rejected FastPeriodMs=10"), buf.String())
+			assert.Assert(t, strings.Contains(buf.String(), "rejected FastPollingPeriod=10"), buf.String())
 
 			// not sticky: the next session asks for the configured period again
 			specs = nil
@@ -200,7 +197,7 @@ func TestHighResSubSecondFallback(t *testing.T) {
 				Return(nil, errStopAfterCreate).Times(1)
 			assert.Equal(t, f.gc.StartHighRes(ctx), errStopAfterCreate)
 			assert.Equal(t, len(specs), 1)
-			assert.Equal(t, specs[0].GetFastPeriodMs(), uint32(10))
+			assert.Equal(t, specs[0].GetFastPollingPeriod(), uint32(10))
 			assert.Equal(t, f.gc.hrFastMs.Load(), uint32(10))
 		})
 	}
@@ -214,7 +211,7 @@ func TestHighResCreateRejectedErrors(t *testing.T) {
 		name       string
 		fields     string
 		statuses   []amdgpu.ApiStatus // per create call, in order
-		wantPeriod []uint32           // FastPeriodMs per create call
+		wantPeriod []uint32           // FastPollingPeriod per create call
 		transport  error              // returned by the single create call
 	}{
 		{
@@ -275,7 +272,7 @@ func TestHighResCreateRejectedErrors(t *testing.T) {
 			}
 			assert.Equal(t, len(specs), len(tc.wantPeriod))
 			for i, ms := range tc.wantPeriod {
-				assert.Equal(t, specs[i].GetFastPeriodMs(), ms)
+				assert.Equal(t, specs[i].GetFastPollingPeriod(), ms)
 			}
 		})
 	}
@@ -329,36 +326,34 @@ func TestHighResPeriodChangeRestartsFeed(t *testing.T) {
 	f.gc.gpuHandler.ctx = agentCtx
 	defer f.gc.teardownHighRes()
 
-	expectCreate := func(wantMs, wantSlow uint32) {
+	expectCreate := func(wantMs uint32) {
 		t.Helper()
 		select {
 		case spec := <-created:
-			assert.Equal(t, spec.GetFastPeriodMs(), wantMs)
-			assert.Equal(t, spec.GetSlowPeriodSecs(), wantSlow)
+			assert.Equal(t, spec.GetFastPollingPeriod(), wantMs)
 		case <-time.After(5 * time.Second):
-			t.Fatalf("no GPUWatchCreate for %d ms / %d s", wantMs, wantSlow)
+			t.Fatalf("no GPUWatchCreate for %d ms", wantMs)
 		}
 	}
 	expectNoCreate := func() {
 		t.Helper()
 		select {
 		case spec := <-created:
-			t.Fatalf("unexpected restart, create with %d ms / %d s",
-				spec.GetFastPeriodMs(), spec.GetSlowPeriodSecs())
+			t.Fatalf("unexpected restart, create with %d ms", spec.GetFastPollingPeriod())
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
-	running := func() [2]uint32 {
+	running := func() uint32 {
 		f.gc.hrMu.Lock()
 		defer f.gc.hrMu.Unlock()
 		assert.Assert(t, f.gc.hrCancel != nil, "feed not running")
-		return f.gc.hrPeriodsRunning
+		return f.gc.hrPeriodRunning
 	}
 
 	buf := captureExporterLog(t, logrus.InfoLevel)
 	f.gc.reconcileHighRes()
-	expectCreate(100, 5)
-	assert.Equal(t, running(), [2]uint32{100, 5})
+	expectCreate(100)
+	assert.Equal(t, running(), uint32(100))
 
 	// same config: reconcile is a no-op
 	f.gc.reconcileHighRes()
@@ -367,25 +362,25 @@ func TestHighResPeriodChangeRestartsFeed(t *testing.T) {
 	// FastPeriodMs change restarts with the new spec
 	f.reload(t, hrCfg(`"FastPeriodMs":1000`))
 	f.gc.reconcileHighRes()
-	expectCreate(1000, 5)
-	assert.Equal(t, running(), [2]uint32{1000, 5})
-	assert.Assert(t, strings.Contains(buf.String(), "watch periods changed 100ms/5s -> 1000ms/5s"), buf.String())
+	expectCreate(1000)
+	assert.Equal(t, running(), uint32(1000))
+	assert.Assert(t, strings.Contains(buf.String(), "watch period changed 100ms -> 1000ms"), buf.String())
 
 	// same effective period expressed in seconds: no restart
 	f.reload(t, hrCfg(`"FastPeriodSecs":1`))
 	f.gc.reconcileHighRes()
 	expectNoCreate()
 
-	// SlowPeriodSecs change restarts
+	// SlowPeriodSecs is not sent to gpuagent: no restart
 	f.reload(t, hrCfg(`"FastPeriodSecs":1,"SlowPeriodSecs":30`))
 	f.gc.reconcileHighRes()
-	expectCreate(1000, 30)
+	expectNoCreate()
 
 	// FastPeriodSecs change of the effective value restarts
 	f.reload(t, hrCfg(`"FastPeriodSecs":2,"SlowPeriodSecs":30`))
 	f.gc.reconcileHighRes()
-	expectCreate(2000, 30)
-	assert.Equal(t, running(), [2]uint32{2000, 30})
+	expectCreate(2000)
+	assert.Equal(t, running(), uint32(2000))
 
 	// disabling stops the feed and does not recreate
 	f.reload(t, `{"CommonConfig":{"HighResolution":{"Enable":false,"FastPeriodMs":10}}}`)

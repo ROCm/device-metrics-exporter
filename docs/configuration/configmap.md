@@ -35,7 +35,7 @@ When deploying AMD Device Metrics Exporter on Kubernetes, a `ConfigMap` is deplo
     - `Enable`: Boolean flag to enable the high-resolution profile. Default is `false`.
     - `FastPeriodMs` (preview): Fast sampling period in milliseconds: `1`, `10`, `100`, or a multiple of `1000` up to `60000`. Overrides `FastPeriodSecs` when set. Periods below 1 s apply to power metrics only; other metrics refresh at most once per second.
     - `FastPeriodSecs`: Sampling period, in seconds, for fast-moving attributes. Valid range `1`–`60`. `0` selects the default (`1`).
-    - `SlowPeriodSecs`: Sampling period, in seconds, for slow-moving attributes (ECC/XGMI counters, PCIe bandwidth, memory usage, clocks). Must be ≥ the fast period. Valid range `5`–`3600`. `0` selects the default (`5`).
+    - `SlowPeriodSecs` (deprecated): No longer has an effect. Slow-moving attributes (ECC/XGMI counters, PCIe bandwidth, memory usage, clocks) refresh every 5 s, or every fast period when it is longer. Still accepted for compatibility: valid range `5`–`3600`, ≥ the fast period; an invalid value makes the exporter use the default periods.
 
     Sub-second periods are opt-in. `10` ms and `1` ms are for short diagnostic runs, and `1` ms is experimental; below 100 ms the exporter logs a warning and, on Kubernetes, emits a `HighResDiagnosticTier` event. An invalid or unsupported period falls back to 1 s. With the Debian package, 10 ms and 1 ms need a higher gpuagent CPU quota; see [High-resolution resource guidelines](#high-resolution-resource-guidelines).
 
@@ -48,8 +48,7 @@ When deploying AMD Device Metrics Exporter on Kubernetes, a `ConfigMap` is deplo
       "CommonConfig": {
         "HighResolution": {
           "Enable": true,
-          "FastPeriodSecs": 1,
-          "SlowPeriodSecs": 5
+          "FastPeriodSecs": 1
         }
       }
     }
