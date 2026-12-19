@@ -251,25 +251,24 @@ message GPUWatchAttrs {
 // associated configuration
 message GPUWatchSpec {
   // uuid identifying the GPU watch object
-  bytes                   Id        = 1;
+  bytes                   Id                = 1;
   // list of GPUs to monitor
   // NOTE:
   // atleast one GPU must be specified
-  repeated bytes          GPU       = 2;
+  repeated bytes          GPU               = 2;
   // list of GPU attributes to monitor
   // NOTE:
   // atleast one GPU watch attribute must be specified
-  repeated GPUWatchAttrId Attribute = 3;
-  // watcher fast sampling period in milliseconds: 1, 10, 100, or a multiple
-  // of 1000 up to 60000. 0 selects the default (1000). attributes refresh no
-  // faster than their supported minimum (power family 1 ms, other fast
-  // attributes 1000 ms). below 1000 ms the power family is also streamed
-  // every period as partial GPUWatch frames, one per GPU, each sent right
-  // after that GPU is read (Spec carries only Id)
-  uint32                  FastPeriodMs   = 4;
-  // sampling period in seconds for slow moving attributes (ECC and XGMI
-  // counters). must be >= FastPeriodMs / 1000. 0 selects the default
-  uint32                  SlowPeriodSecs = 5;
+  repeated GPUWatchAttrId Attribute         = 3;
+  // polling period in milliseconds, default 1000 (0 selects it); allowed
+  // values are 1, 10, 100, or a multiple of 1000 up to 60000. one period for
+  // all watches: a create with another period than the existing watches is
+  // rejected. only the power family (power, energy, voltages, power/thermal
+  // residency, firmware timestamp, system clock counter) is polled below
+  // 1000 ms, streamed as partial GPUWatch frames (Spec carries only Id);
+  // other attributes refresh every max(period, 1000 ms), ECC and XGMI
+  // counters every max(period, 5 s)
+  uint32                  FastPollingPeriod = 4;
 }
 
 // operational state of the GPUWatch object

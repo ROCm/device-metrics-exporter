@@ -16,6 +16,7 @@
 - **Sub-second power telemetry (preview)**
   - New `CommonConfig.HighResolution.FastPeriodMs` refreshes power metrics every `1`, `10` or `100` ms; it overrides `FastPeriodSecs`. Other metrics keep their existing refresh rate.
   - Supported on AMD Instinct MI3xx GPUs on Linux bare metal, with full GPUs (SPX); not supported on partitioned GPUs or virtual machines. Opt-in; 10 ms and 1 ms are for diagnostics, and 1 ms is experimental. Where a sub-second period is not supported, the exporter uses 1 s.
+  - `SlowPeriodSecs` is deprecated and no longer has an effect: slow-moving attributes refresh every 5 s, or every fast period when it is longer.
   - See [Configuration](configuration/configmap.md) and the [high-resolution tier table](configuration/metricslist.md#high-resolution-sampling-tiers).
 
 - **Profiler Collection Enhancement**

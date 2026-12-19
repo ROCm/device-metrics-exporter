@@ -67,7 +67,7 @@ settings.
 > experimental. A metric cannot change faster than the GPU firmware updates it.
 
 <!-- doc-audit:skip-start -->
-| Metric | Sub-second (`FastPeriodMs` 1/10/100) | Fast (1 s default) | Slow (5 s default) |
+| Metric | Sub-second (`FastPeriodMs` 1/10/100) | Fast (1 s default) | Slow (5 s, or the fast period if longer) |
 | --- | --- | --- | --- |
 | Power: `GPU_PACKAGE_POWER`, `GPU_POWER_USAGE` | &check; | &check; | |
 | Energy: `GPU_ENERGY_CONSUMED` | &check; | &check; | |

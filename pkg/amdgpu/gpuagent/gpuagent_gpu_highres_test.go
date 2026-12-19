@@ -185,8 +185,7 @@ func TestHighResSpecCarriesConfiguredPeriods(t *testing.T) {
 	err := gpuclient.StartHighRes(ctx)
 	assert.Equal(t, err, errStop)
 	assert.Assert(t, gotSpec != nil)
-	assert.Equal(t, gotSpec.GetFastPeriodMs(), uint32(5000))
-	assert.Equal(t, gotSpec.GetSlowPeriodSecs(), uint32(30))
+	assert.Equal(t, gotSpec.GetFastPollingPeriod(), uint32(5000))
 }
 
 // hrGPUID is the ga.fl key for the synthetic GPU below: the pull path keys on
