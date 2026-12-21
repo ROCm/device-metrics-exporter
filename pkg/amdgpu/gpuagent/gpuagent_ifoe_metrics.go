@@ -541,6 +541,10 @@ func (ga *GPUAgentIFOEClient) populateLabelsFromObject(
 			if ualPort != nil {
 				labels[key] = "product_name_placeholder"
 			}
+		case exportermetrics.GPUMetricLabel_HIP_ID.String():
+			if ualPort != nil {
+				labels[key] = "hip_id_placeholder"
+			}
 		case exportermetrics.MetricLabel_CARD_VENDOR.String():
 			if ualPort != nil {
 				labels[key] = "AMD"
