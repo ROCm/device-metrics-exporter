@@ -816,9 +816,9 @@ const (
 	// optional; GPU product, same source order and format as the k8s node
 	// labeller's amd.com/gpu.product-name (board name, else amdsmi market name)
 	GPUMetricLabel_PRODUCT_NAME GPUMetricLabel = 7
-	// optional; ROCm device index, same as amdsmi HIP_ID (KFD node id minus the
-	// smallest GPU KFD node id): the ordinal HIP_VISIBLE_DEVICES and
-	// ROCR_VISIBLE_DEVICES use, which can differ from the PCI-ordered GPU_ID
+	// optional; ROCm device index, amdsmi hip_id as reported by gpuagent: the
+	// ordinal HIP_VISIBLE_DEVICES and ROCR_VISIBLE_DEVICES use, which can
+	// differ from the PCI-ordered GPU_ID
 	GPUMetricLabel_HIP_ID GPUMetricLabel = 8
 )
 

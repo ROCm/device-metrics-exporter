@@ -454,6 +454,10 @@ message GPUStatus {
   GPUProcessStatus            ProcessStatus      = 30;
   // device-id based product name (amdsmi asic market name)
   string                      MarketName         = 31;
+  // GPU HIP id (ROCm device index, amdsmi hip_id)
+  // NOTE:
+  // 0xFFFFFFFF if not available
+  uint32                      HIPId              = 32;
 }
 
 // GPU temperature information
