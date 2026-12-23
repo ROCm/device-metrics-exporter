@@ -15,7 +15,7 @@
 
 - **Optional `HIP_ID` Label**
   - New optional GPU label `HIP_ID` (disabled by default) reports the ROCm device index, the `HIP_ID` that `amd-smi list -e` prints, for example `hip_id="0"`. It is the index that `ROCR_VISIBLE_DEVICES` and `HIP_VISIBLE_DEVICES` take, so metrics can be matched to workloads that select GPUs by ROCm index on nodes where that order differs from the PCI address order of `gpu_id`.
-  - The value comes from AMD SMI through `gpuagent`. Each partition of a partitioned GPU has its own value. The value is `NA` when AMD SMI does not report it.
+  - The value comes from AMD SMI through `gpuagent` and numbers all GPUs on the node, so it does not match the indices inside a container or job that can access only some of the GPUs, where ROCm numbers those GPUs from 0. Each partition of a partitioned GPU has its own value. The value is `NA` when AMD SMI does not report it.
   - Enable it by adding `HIP_ID` to `GPUConfig.Labels`. See [Configuration](configuration/configmap.md).
 
 - **Sub-second power telemetry (preview)**
