@@ -1,4 +1,4 @@
-From b4f7d8a7636ed2978d4daf12b8c515dab981a17b Mon Sep 17 00:00:00 2001
+From 9186824fa7276be183f96314ccdb44096f9d3892 Mon Sep 17 00:00:00 2001
 From: seungrokj <seungrok.jung@amd.com>
 Date: Tue, 22 Dec 2026 23:03:40 -0800
 Subject: [PATCH] feat(gpu): expose amdsmi hip_id in GPUStatus
@@ -6,21 +6,44 @@ Subject: [PATCH] feat(gpu): expose amdsmi hip_id in GPUStatus
 ROCm workloads select GPUs by HIP device index (ROCR_VISIBLE_DEVICES,
 HIP_VISIBLE_DEVICES), which can differ from the PCI-ordered GPU index.
 Add HIPId (field 32) from amdsmi_get_gpu_enumeration_info(), which is
-already called at init, and show it in gpuctl. 0xFFFFFFFF when amdsmi
-does not report it, and on GIM hosts (no KFD).
+already called at init, and show it in gpuctl. gpu_entry defaults it
+to 0xFFFFFFFF, which stays when amdsmi does not report it, on GIM hosts
+(no KFD) and for parent GPUs of partitioned GPUs.
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
+ sw/nic/gpuagent/api/gpu.cc                   | 4 ++++
  sw/nic/gpuagent/api/include/aga_gpu.hpp      | 3 +++
- sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc    | 2 ++
- sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc | 2 ++
+ sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc    | 1 +
  sw/nic/gpuagent/api/smi/smi_api_mock.cc      | 1 +
- sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc | 2 ++
+ sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc | 1 +
  sw/nic/gpuagent/cli/cmd/gpu.go               | 6 ++++++
  sw/nic/gpuagent/protos/gpu.proto             | 4 ++++
  sw/nic/gpuagent/svc/gpu_to_proto.hpp         | 1 +
  8 files changed, 21 insertions(+)
 
+diff --git a/sw/nic/gpuagent/api/gpu.cc b/sw/nic/gpuagent/api/gpu.cc
+index 4ea2711..873365f 100644
+--- a/sw/nic/gpuagent/api/gpu.cc
++++ b/sw/nic/gpuagent/api/gpu.cc
+@@ -168,6 +168,8 @@ void
+ gpu_entry::fill_status_(aga_gpu_spec_t *spec, aga_gpu_status_t *status,
+                         const aga_gpu_get_filter_t *filter) {
+     if (child_gpus_.size()) {
++        // parent GPUs have no HIP id, only their partitions do
++        status->hip_id = AGA_GPU_INVALID_HIP_ID;
+         status->num_gpu_partition = child_gpus_.size();
+         // for parent GPUs get uuids of all children
+         for (uint32_t i = 0; i < child_gpus_.size(); i++) {
+@@ -189,6 +191,8 @@ gpu_entry::init_attrs(void) {
+     status_.index = id_;
+     status_.handle = handle_;
+     status_.partition_id = partition_id_;
++    // HIP id is invalid unless the smi layer fills it (no KFD on GIM hosts)
++    status_.hip_id = AGA_GPU_INVALID_HIP_ID;
+     // fill initial attributes that we can get from API calls
+     smi_gpu_init_attrs(handle_, &key_, &spec_, &status_);
+ }
 diff --git a/sw/nic/gpuagent/api/include/aga_gpu.hpp b/sw/nic/gpuagent/api/include/aga_gpu.hpp
 index 6e6ca8f..8379708 100644
 --- a/sw/nic/gpuagent/api/include/aga_gpu.hpp
@@ -43,18 +66,10 @@ index 6e6ca8f..8379708 100644
      aga_gpu_virtualization_mode_t virtualization_mode;
      // GPU process status
 diff --git a/sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc b/sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc
-index 0b4ca85..07861fd 100644
+index 0b4ca85..fcb9dbe 100644
 --- a/sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc
 +++ b/sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc
-@@ -560,6 +560,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
-     amdsmi_status_t amdsmi_ret;
-     amdsmi_enumeration_info_t e_info;
- 
-+    status->hip_id = AGA_GPU_INVALID_HIP_ID;
-     amdsmi_ret = amdsmi_get_gpu_kfd_info(gpu_handle, &k_info);
-     if (unlikely(amdsmi_ret != AMDSMI_STATUS_SUCCESS)) {
-         AGA_TRACE_ERR("Failed to get kfd info for GPU {}, err {}",
-@@ -576,6 +577,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
+@@ -576,6 +576,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
      status->node_id = k_info.node_id;
      status->drm_render_id = e_info.drm_render;
      status->drm_card_id = e_info.drm_card;
@@ -62,19 +77,6 @@ index 0b4ca85..07861fd 100644
      return SDK_RET_OK;
  }
  
-diff --git a/sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc b/sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc
-index cd35cfe..f53e187 100644
---- a/sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc
-+++ b/sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc
-@@ -1669,6 +1669,8 @@ smi_gpu_init_immutable_attrs (aga_gpu_handle_t gpu_handle_in,
-     }
- 
-     memcpy(status->serial_num, board_info.product_serial, AGA_MAX_STR_LEN);
-+    // no KFD on the host, so no HIP id
-+    status->hip_id = AGA_GPU_INVALID_HIP_ID;
-     // fill the GPU card series
-     memcpy(status->card_series, board_info.product_name, AGA_MAX_STR_LEN);
-     // fill the GPU vendor information
 diff --git a/sw/nic/gpuagent/api/smi/smi_api_mock.cc b/sw/nic/gpuagent/api/smi/smi_api_mock.cc
 index 53f1fbe..24a5c5c 100644
 --- a/sw/nic/gpuagent/api/smi/smi_api_mock.cc
@@ -88,18 +90,10 @@ index 53f1fbe..24a5c5c 100644
  }
  
 diff --git a/sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc b/sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc
-index fd32206..5d113e8 100644
+index fd32206..c84d6c3 100644
 --- a/sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc
 +++ b/sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc
-@@ -532,6 +532,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
-     amdsmi_status_t amdsmi_ret;
-     amdsmi_enumeration_info_t e_info;
- 
-+    status->hip_id = AGA_GPU_INVALID_HIP_ID;
-     amdsmi_ret = amdsmi_get_gpu_kfd_info(gpu_handle, &k_info);
-     if (unlikely(amdsmi_ret != AMDSMI_STATUS_SUCCESS)) {
-         AGA_TRACE_ERR("Failed to get kfd info for GPU {}, err {}",
-@@ -548,6 +549,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
+@@ -548,6 +548,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
      status->node_id = k_info.node_id;
      status->drm_render_id = e_info.drm_render;
      status->drm_card_id = e_info.drm_card;
