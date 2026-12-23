@@ -1877,13 +1877,14 @@ func getGPUInstanceIDString(gpu *amdgpu.GPU) string {
 	return ""
 }
 
-// getGPUHIPID returns the GPU's ROCm device index (amdsmi HIP_ID) computed by
-// initGPUMetadata, or "NA" when its KFD node id is unknown.
-func (ga *GPUAgentGPUClient) getGPUHIPID(gpu *amdgpu.GPU) string {
-	if gpuMeta, err := ga.GetGPUMeta(getGPUInstanceIDString(gpu)); err == nil && gpuMeta.HIPID != "" {
-		return gpuMeta.HIPID
+// getGPUHIPID returns the GPU's ROCm device index as reported by gpuagent
+// (amdsmi hip_id), or "NA" when amdsmi does not report one.
+func getGPUHIPID(gpu *amdgpu.GPU) string {
+	hipID := gpu.GetStatus().GetHIPId()
+	if hipID == math.MaxUint32 {
+		return "NA"
 	}
-	return "NA"
+	return fmt.Sprintf("%v", hipID)
 }
 
 func getGPUUUID(gpu *amdgpu.GPU) string {
@@ -2101,7 +2102,7 @@ func (ga *GPUAgentGPUClient) populateLabelsFromGPU(
 			}
 		case exportermetrics.GPUMetricLabel_HIP_ID.String():
 			if gpu != nil {
-				labels[key] = ga.getGPUHIPID(gpu)
+				labels[key] = getGPUHIPID(gpu)
 			}
 		case exportermetrics.MetricLabel_CARD_SERIES.String():
 			if gpu != nil {

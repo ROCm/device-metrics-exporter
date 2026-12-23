@@ -144,7 +144,6 @@ type GPUIDMeta struct {
 	DeviceName string
 	DRAKey     string
 	UUID       string
-	HIPID      string // amdsmi HIP_ID, "" when the KFD node id is unknown
 }
 
 // hrGPUSnap is the immutable subscribe-time GPU snapshot shared by the high-res
@@ -398,14 +397,6 @@ func (ga *GPUAgentGPUClient) initGPUMetadata(gpus []*amdgpu.GPU) {
 			ga.labelInputGen.Add(1)
 		}
 	}()
-	// amdsmi numbers HIP_ID from the smallest GPU KFD node id. KFD node 0 is
-	// always a CPU node, so a GPU NodeId of 0 means unknown (e.g. no KFD).
-	var minNodeID uint32
-	for _, gpu := range gpus {
-		if id := gpu.GetStatus().GetNodeId(); id != 0 && (minNodeID == 0 || id < minNodeID) {
-			minNodeID = id
-		}
-	}
 	for _, gpu := range gpus {
 		gpuID := fmt.Sprintf("%v", getGPUInstanceID(gpu))
 		renderID := getGPURenderId(gpu)
@@ -414,10 +405,6 @@ func (ga *GPUAgentGPUClient) initGPUMetadata(gpus []*amdgpu.GPU) {
 		pciBusID := getPCIeBusID(gpu)
 		guid, _ := uuid.FromBytes(gpu.Spec.Id)
 		guuidStr := guid.String()
-		hipID := ""
-		if id := gpu.GetStatus().GetNodeId(); id != 0 {
-			hipID = fmt.Sprintf("%v", id-minNodeID)
-		}
 		gpuIDMeta := GPUIDMeta{
 			GPUID:      gpuID,
 			NodeID:     getGPUNodeId(gpu),
@@ -427,7 +414,6 @@ func (ga *GPUAgentGPUClient) initGPUMetadata(gpus []*amdgpu.GPU) {
 			DeviceName: deviceName,
 			DRAKey:     utils.GetDRAKey(cardID, renderID),
 			UUID:       guuidStr,
-			HIPID:      hipID,
 		}
 		if old, ok := ga.gpuIDMap[gpuID]; !ok || old != gpuIDMeta {
 			changed = true

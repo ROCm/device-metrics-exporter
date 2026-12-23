@@ -1,0 +1,163 @@
+From b4f7d8a7636ed2978d4daf12b8c515dab981a17b Mon Sep 17 00:00:00 2001
+From: seungrokj <seungrok.jung@amd.com>
+Date: Tue, 22 Dec 2026 23:03:40 -0800
+Subject: [PATCH] feat(gpu): expose amdsmi hip_id in GPUStatus
+
+ROCm workloads select GPUs by HIP device index (ROCR_VISIBLE_DEVICES,
+HIP_VISIBLE_DEVICES), which can differ from the PCI-ordered GPU index.
+Add HIPId (field 32) from amdsmi_get_gpu_enumeration_info(), which is
+already called at init, and show it in gpuctl. 0xFFFFFFFF when amdsmi
+does not report it, and on GIM hosts (no KFD).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ sw/nic/gpuagent/api/include/aga_gpu.hpp      | 3 +++
+ sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc    | 2 ++
+ sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc | 2 ++
+ sw/nic/gpuagent/api/smi/smi_api_mock.cc      | 1 +
+ sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc | 2 ++
+ sw/nic/gpuagent/cli/cmd/gpu.go               | 6 ++++++
+ sw/nic/gpuagent/protos/gpu.proto             | 4 ++++
+ sw/nic/gpuagent/svc/gpu_to_proto.hpp         | 1 +
+ 8 files changed, 21 insertions(+)
+
+diff --git a/sw/nic/gpuagent/api/include/aga_gpu.hpp b/sw/nic/gpuagent/api/include/aga_gpu.hpp
+index 6e6ca8f..8379708 100644
+--- a/sw/nic/gpuagent/api/include/aga_gpu.hpp
++++ b/sw/nic/gpuagent/api/include/aga_gpu.hpp
+@@ -47,6 +47,7 @@ limitations under the License.
+ #define AGA_GPU_MAX_XGMI_LINKS                 8
+ #define AGA_GPU_MAX_BAD_PAGE_RECORD            64
+ #define AGA_GPU_INVALID_PARTITION_ID           0xFFFFFFFF
++#define AGA_GPU_INVALID_HIP_ID                 0xFFFFFFFF
+ #define AGA_GPU_MAX_PARTITION                  8
+ #define AGA_GPU_MAX_CPER_ENTRY                 128
+ #define AGA_GPU_MAX_AF_ID_PER_CPER             12
+@@ -562,6 +563,8 @@ typedef struct aga_gpu_status_s {
+     uint32_t drm_render_id;
+     // GPU driver DRM card id
+     uint32_t drm_card_id;
++    // GPU HIP id (ROCm device index), AGA_GPU_INVALID_HIP_ID if not available
++    uint32_t hip_id;
+     // GPU virtualization mode
+     aga_gpu_virtualization_mode_t virtualization_mode;
+     // GPU process status
+diff --git a/sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc b/sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc
+index 0b4ca85..07861fd 100644
+--- a/sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc
++++ b/sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc
+@@ -560,6 +560,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
+     amdsmi_status_t amdsmi_ret;
+     amdsmi_enumeration_info_t e_info;
+ 
++    status->hip_id = AGA_GPU_INVALID_HIP_ID;
+     amdsmi_ret = amdsmi_get_gpu_kfd_info(gpu_handle, &k_info);
+     if (unlikely(amdsmi_ret != AMDSMI_STATUS_SUCCESS)) {
+         AGA_TRACE_ERR("Failed to get kfd info for GPU {}, err {}",
+@@ -576,6 +577,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
+     status->node_id = k_info.node_id;
+     status->drm_render_id = e_info.drm_render;
+     status->drm_card_id = e_info.drm_card;
++    status->hip_id = e_info.hip_id;
+     return SDK_RET_OK;
+ }
+ 
+diff --git a/sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc b/sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc
+index cd35cfe..f53e187 100644
+--- a/sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc
++++ b/sw/nic/gpuagent/api/smi/gimamdsmi/smi_api.cc
+@@ -1669,6 +1669,8 @@ smi_gpu_init_immutable_attrs (aga_gpu_handle_t gpu_handle_in,
+     }
+ 
+     memcpy(status->serial_num, board_info.product_serial, AGA_MAX_STR_LEN);
++    // no KFD on the host, so no HIP id
++    status->hip_id = AGA_GPU_INVALID_HIP_ID;
+     // fill the GPU card series
+     memcpy(status->card_series, board_info.product_name, AGA_MAX_STR_LEN);
+     // fill the GPU vendor information
+diff --git a/sw/nic/gpuagent/api/smi/smi_api_mock.cc b/sw/nic/gpuagent/api/smi/smi_api_mock.cc
+index 53f1fbe..24a5c5c 100644
+--- a/sw/nic/gpuagent/api/smi/smi_api_mock.cc
++++ b/sw/nic/gpuagent/api/smi/smi_api_mock.cc
+@@ -161,6 +161,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
+     status->node_id = 3;
+     status->drm_render_id = 128;
+     status->drm_card_id = 3;
++    status->hip_id = g_gpu_map[gpu_handle].gpu_id;
+     return SDK_RET_OK;
+ }
+ 
+diff --git a/sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc b/sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc
+index fd32206..5d113e8 100644
+--- a/sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc
++++ b/sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc
+@@ -532,6 +532,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
+     amdsmi_status_t amdsmi_ret;
+     amdsmi_enumeration_info_t e_info;
+ 
++    status->hip_id = AGA_GPU_INVALID_HIP_ID;
+     amdsmi_ret = amdsmi_get_gpu_kfd_info(gpu_handle, &k_info);
+     if (unlikely(amdsmi_ret != AMDSMI_STATUS_SUCCESS)) {
+         AGA_TRACE_ERR("Failed to get kfd info for GPU {}, err {}",
+@@ -548,6 +549,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
+     status->node_id = k_info.node_id;
+     status->drm_render_id = e_info.drm_render;
+     status->drm_card_id = e_info.drm_card;
++    status->hip_id = e_info.hip_id;
+     return SDK_RET_OK;
+ }
+ 
+diff --git a/sw/nic/gpuagent/cli/cmd/gpu.go b/sw/nic/gpuagent/cli/cmd/gpu.go
+index f99173b..a868e60 100644
+--- a/sw/nic/gpuagent/cli/cmd/gpu.go
++++ b/sw/nic/gpuagent/cli/cmd/gpu.go
+@@ -28,6 +28,7 @@ import (
+ 	"encoding/json"
+ 	"fmt"
+ 	"io"
++	"math"
+ 	"strconv"
+ 	"strings"
+ 
+@@ -885,6 +886,11 @@ func printGPUStatus(gpu *aga.GPU, statusOnly bool) {
+ 	fmt.Printf(indent+"%-38s : %d\n", "KFD id", status.GetKFDId())
+ 	fmt.Printf(indent+"%-38s : %d\n", "DRM render id", status.GetDRMRenderId())
+ 	fmt.Printf(indent+"%-38s : %d\n", "DRM card id", status.GetDRMCardId())
++	if status.GetHIPId() == math.MaxUint32 {
++		fmt.Printf(indent+"%-38s : %s\n", "HIP id", "-")
++	} else {
++		fmt.Printf(indent+"%-38s : %d\n", "HIP id", status.GetHIPId())
++	}
+ 	fmt.Printf(indent+"%-38s : %s\n", "Virtualization mode",
+ 		strings.ToLower(strings.Replace(status.GetVirtualizationMode().String(),
+ 			"GPU_VIRTUALIZATION_MODE_", "", -1)))
+diff --git a/sw/nic/gpuagent/protos/gpu.proto b/sw/nic/gpuagent/protos/gpu.proto
+index 8de1ecd..1cc8aa3 100644
+--- a/sw/nic/gpuagent/protos/gpu.proto
++++ b/sw/nic/gpuagent/protos/gpu.proto
+@@ -458,6 +458,10 @@ message GPUStatus {
+   GPUProcessStatus            ProcessStatus      = 30;
+   // device-id based product name (amdsmi asic market name)
+   string                      MarketName         = 31;
++  // GPU HIP id (ROCm device index, amdsmi hip_id)
++  // NOTE:
++  // 0xFFFFFFFF if not available
++  uint32                      HIPId              = 32;
+ }
+ 
+ // GPU temperature information
+diff --git a/sw/nic/gpuagent/svc/gpu_to_proto.hpp b/sw/nic/gpuagent/svc/gpu_to_proto.hpp
+index 9741d4d..7902443 100644
+--- a/sw/nic/gpuagent/svc/gpu_to_proto.hpp
++++ b/sw/nic/gpuagent/svc/gpu_to_proto.hpp
+@@ -460,6 +460,7 @@ aga_gpu_api_status_to_proto (GPUStatus *proto_status,
+     proto_status->set_nodeid(status->node_id);
+     proto_status->set_drmrenderid(status->drm_render_id);
+     proto_status->set_drmcardid(status->drm_card_id);
++    proto_status->set_hipid(status->hip_id);
+ }
+ 
+ // populate gpu bad page records proto buf
+-- 
+2.43.0
+
