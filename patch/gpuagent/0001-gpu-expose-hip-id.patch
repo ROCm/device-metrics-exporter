@@ -1,4 +1,4 @@
-From 9186824fa7276be183f96314ccdb44096f9d3892 Mon Sep 17 00:00:00 2001
+From 158fde67385a076681a111eff033c2dfc58e4981 Mon Sep 17 00:00:00 2001
 From: seungrokj <seungrok.jung@amd.com>
 Date: Tue, 22 Dec 2026 23:03:40 -0800
 Subject: [PATCH] feat(gpu): expose amdsmi hip_id in GPUStatus
@@ -10,17 +10,23 @@ already called at init, and show it in gpuctl. gpu_entry defaults it
 to 0xFFFFFFFF, which stays when amdsmi does not report it, on GIM hosts
 (no KFD) and for parent GPUs of partitioned GPUs.
 
+HIPId is a single-field oneof so that clients can tell HIP id 0 from
+an older gpuagent that does not send the field (gogo/protobuf has no
+proto3 optional). The mock agent reports each GPU's index, since
+g_gpu_map has no entry for generated GPUs when GPU_CONFIG_FILE is
+unset.
+
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  sw/nic/gpuagent/api/gpu.cc                   | 4 ++++
  sw/nic/gpuagent/api/include/aga_gpu.hpp      | 3 +++
  sw/nic/gpuagent/api/smi/amdsmi/smi_api.cc    | 1 +
- sw/nic/gpuagent/api/smi/smi_api_mock.cc      | 1 +
+ sw/nic/gpuagent/api/smi/smi_api_mock.cc      | 2 ++
  sw/nic/gpuagent/api/smi/wslamdsmi/smi_api.cc | 1 +
  sw/nic/gpuagent/cli/cmd/gpu.go               | 6 ++++++
- sw/nic/gpuagent/protos/gpu.proto             | 4 ++++
+ sw/nic/gpuagent/protos/gpu.proto             | 7 +++++++
  sw/nic/gpuagent/svc/gpu_to_proto.hpp         | 1 +
- 8 files changed, 21 insertions(+)
+ 8 files changed, 25 insertions(+)
 
 diff --git a/sw/nic/gpuagent/api/gpu.cc b/sw/nic/gpuagent/api/gpu.cc
 index 4ea2711..873365f 100644
@@ -78,14 +84,15 @@ index 0b4ca85..fcb9dbe 100644
  }
  
 diff --git a/sw/nic/gpuagent/api/smi/smi_api_mock.cc b/sw/nic/gpuagent/api/smi/smi_api_mock.cc
-index 53f1fbe..24a5c5c 100644
+index 53f1fbe..618b1ef 100644
 --- a/sw/nic/gpuagent/api/smi/smi_api_mock.cc
 +++ b/sw/nic/gpuagent/api/smi/smi_api_mock.cc
-@@ -161,6 +161,7 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
+@@ -161,6 +161,8 @@ smi_fill_gpu_enumeration_id_status_ (aga_gpu_handle_t gpu_handle,
      status->node_id = 3;
      status->drm_render_id = 128;
      status->drm_card_id = 3;
-+    status->hip_id = g_gpu_map[gpu_handle].gpu_id;
++    // g_gpu_map has no entry for generated GPUs (GPU_CONFIG_FILE unset)
++    status->hip_id = status->index;
      return SDK_RET_OK;
  }
  
@@ -102,7 +109,7 @@ index fd32206..c84d6c3 100644
  }
  
 diff --git a/sw/nic/gpuagent/cli/cmd/gpu.go b/sw/nic/gpuagent/cli/cmd/gpu.go
-index f99173b..a868e60 100644
+index f99173b..2dc3443 100644
 --- a/sw/nic/gpuagent/cli/cmd/gpu.go
 +++ b/sw/nic/gpuagent/cli/cmd/gpu.go
 @@ -28,6 +28,7 @@ import (
@@ -117,7 +124,7 @@ index f99173b..a868e60 100644
  	fmt.Printf(indent+"%-38s : %d\n", "KFD id", status.GetKFDId())
  	fmt.Printf(indent+"%-38s : %d\n", "DRM render id", status.GetDRMRenderId())
  	fmt.Printf(indent+"%-38s : %d\n", "DRM card id", status.GetDRMCardId())
-+	if status.GetHIPId() == math.MaxUint32 {
++	if status.GetHipIdVal() == nil || status.GetHIPId() == math.MaxUint32 {
 +		fmt.Printf(indent+"%-38s : %s\n", "HIP id", "-")
 +	} else {
 +		fmt.Printf(indent+"%-38s : %d\n", "HIP id", status.GetHIPId())
@@ -126,17 +133,20 @@ index f99173b..a868e60 100644
  		strings.ToLower(strings.Replace(status.GetVirtualizationMode().String(),
  			"GPU_VIRTUALIZATION_MODE_", "", -1)))
 diff --git a/sw/nic/gpuagent/protos/gpu.proto b/sw/nic/gpuagent/protos/gpu.proto
-index 8de1ecd..1cc8aa3 100644
+index 8de1ecd..ed9aad8 100644
 --- a/sw/nic/gpuagent/protos/gpu.proto
 +++ b/sw/nic/gpuagent/protos/gpu.proto
-@@ -458,6 +458,10 @@ message GPUStatus {
+@@ -458,6 +458,13 @@ message GPUStatus {
    GPUProcessStatus            ProcessStatus      = 30;
    // device-id based product name (amdsmi asic market name)
    string                      MarketName         = 31;
 +  // GPU HIP id (ROCm device index, amdsmi hip_id)
 +  // NOTE:
-+  // 0xFFFFFFFF if not available
-+  uint32                      HIPId              = 32;
++  // 0xFFFFFFFF if not available; a oneof so that clients can tell HIP id 0
++  // from a gpuagent that does not send this field
++  oneof hip_id_val {
++    uint32                    HIPId              = 32;
++  }
  }
  
  // GPU temperature information
