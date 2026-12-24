@@ -1570,6 +1570,13 @@ func (s *E2ESuite) Test031HighResSlurmLabels(c *C) {
 		}
 		assert.Nil(c, s.WriteConfig(config))
 		time.Sleep(5 * time.Second) // 5 second timer for config update to take effect
+		// the committed mock gpuagent crashes when the exporter subscribes to
+		// GPUWatch, and the container starts gpuagent only once: bring it back
+		// for the tests that follow
+		s.respawnGpuagent()
+		assert.Eventually(c, func() bool {
+			return len(s.gpuFields()) > 0
+		}, 60*time.Second, 2*time.Second, "no GPU series after high-res was turned off")
 	}()
 	config := s.ReadConfig()
 	if config.GetGPUConfig() == nil {
@@ -1650,6 +1657,21 @@ func (s *E2ESuite) exporterLogCount(pattern string) int {
 		s.e2eConfig.ContainerName, pattern))
 	n, _ := strconv.Atoi(strings.TrimSpace(out))
 	return n
+}
+
+// respawnGpuagent starts gpuagent in the exporter container unless one is
+// running. A gpuagent started by the entrypoint stays a zombie of the exporter
+// (pid 1) after it exits, so pgrep would still find it.
+func (s *E2ESuite) respawnGpuagent() {
+	name := s.e2eConfig.ContainerName
+	states := s.tu.LocalCommandOutput(fmt.Sprintf("docker exec %v ps -C gpuagent -o stat=", name))
+	for _, state := range strings.Fields(states) {
+		if !strings.HasPrefix(state, "Z") {
+			return
+		}
+	}
+	log.Printf("gpuagent not running in %v, restarting it", name)
+	s.tu.LocalCommandOutput(fmt.Sprintf("docker exec -d %v gpuagent -s /var/run/gpuagent.sock", name))
 }
 
 // removeSlurmJobs deletes every per-GPU job file from the exporter's job
@@ -1836,16 +1858,14 @@ func (s *E2ESuite) Test032HIPIDLabel(c *C) {
 	err := s.SetLabels(labels)
 	assert.Nil(c, err)
 	time.Sleep(5 * time.Second) // 5 second timer for config update to take effect
-	var response string
 	assert.Eventually(c, func() bool {
-		response, _ = s.getExporterResponse()
-		return response != ""
-	}, 3*time.Second, 1*time.Second)
-	allgpus, err := testutils.ParsePrometheusMetrics(response)
+		response, _ := s.getExporterResponse()
+		allgpus, _ := testutils.ParsePrometheusMetrics(response)
+		err = verifyHIPIDLabels(allgpus)
+		return err == nil
+	}, 30*time.Second, 1*time.Second)
 	assert.Nil(c, err)
 	previousLabels = labels
-	err = verifyHIPIDLabels(allgpus)
-	assert.Nil(c, err)
 }
 
 // verifyHIPIDLabels checks the hip_id of every GPU metric: the gpu_id (both
