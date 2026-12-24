@@ -17,10 +17,13 @@ limitations under the License.
 package gpuagent
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"testing"
 
+	"google.golang.org/protobuf/encoding/protowire"
+	"google.golang.org/protobuf/proto"
 	"gotest.tools/assert"
 
 	amdgpu "github.com/ROCm/device-metrics-exporter/pkg/amdgpu/gen/amdgpu"
@@ -35,7 +38,7 @@ func hipIDGPU(index, hipID uint32, bdf string) *amdgpu.GPU {
 		Spec: &amdgpu.GPUSpec{Id: []byte(bdf)},
 		Status: &amdgpu.GPUStatus{
 			Index:      index,
-			HIPId:      hipID,
+			HIPId:      proto.Uint32(hipID),
 			PCIeStatus: &amdgpu.GPUPCIeStatus{PCIeBusId: bdf},
 		},
 	}
@@ -74,6 +77,44 @@ func TestHIPIDLabelNotAvailable(t *testing.T) {
 	// gpuagent reports 0xFFFFFFFF when amdsmi has no HIP id (e.g. no KFD)
 	gpu := hipIDGPU(0, math.MaxUint32, "0000:05:00.0")
 	assert.Equal(t, hipIDClient("HIP_ID").populateLabelsFromGPU(nil, gpu, nil)[hipIDKey], "NA")
+}
+
+// a gpuagent without HIPId sends no field 32, which must read as NA rather than
+// HIP id 0, while a reported HIP id 0 stays 0
+func TestHIPIDLabelPresence(t *testing.T) {
+	logger.Init(true)
+	// GPUStatus{Index: 3} as serialized by a gpuagent without HIPId
+	legacy := protowire.AppendVarint(protowire.AppendTag(nil, 1, protowire.VarintType), 3)
+	hipIDZero := protowire.AppendVarint(protowire.AppendTag(legacy, 32, protowire.VarintType), 0)
+
+	ga := hipIDClient("HIP_ID")
+	for _, tc := range []struct {
+		name    string
+		payload []byte
+		want    string
+	}{
+		{"field 32 absent", legacy, "NA"},
+		{"field 32 is 0", hipIDZero, "0"},
+	} {
+		status := &amdgpu.GPUStatus{}
+		assert.NilError(t, proto.Unmarshal(tc.payload, status), tc.name)
+		gpu := &amdgpu.GPU{Spec: &amdgpu.GPUSpec{Id: []byte("0000:75:00.0")}, Status: status}
+		assert.Equal(t, ga.populateLabelsFromGPU(nil, gpu, nil)[hipIDKey], tc.want, tc.name)
+	}
+}
+
+// /gpumetrics encodes GPUGetResponse with encoding/json and amd-gpu-health
+// decodes it the same way, so HIPId and its presence must survive that round trip
+func TestHIPIDJSONRoundTrip(t *testing.T) {
+	for _, hipID := range []*uint32{nil, proto.Uint32(0), proto.Uint32(5)} {
+		data, err := json.Marshal(&amdgpu.GPUGetResponse{
+			Response: []*amdgpu.GPU{{Status: &amdgpu.GPUStatus{HIPId: hipID}}},
+		})
+		assert.NilError(t, err)
+		var resp amdgpu.GPUGetResponse
+		assert.NilError(t, json.Unmarshal(data, &resp), string(data))
+		assert.DeepEqual(t, resp.Response[0].GetStatus().HIPId, hipID)
+	}
 }
 
 func TestHIPIDLabelPerPartition(t *testing.T) {

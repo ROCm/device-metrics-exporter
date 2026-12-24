@@ -1826,6 +1826,61 @@ func cgroupCPULines(response string) []string {
 	return lines
 }
 
+// Test032HIPIDLabel checks the hip_id label. The committed mock gpuagent
+// (assets/gpuagent_mock.bin.gz) predates HIPId, so every GPU must read NA
+// rather than HIP id 0; one built from source (MOCK_GPUAGENT_FROM_SOURCE=1)
+// generates its GPUs without GPU_CONFIG_FILE and reports each GPU's index.
+func (s *E2ESuite) Test032HIPIDLabel(c *C) {
+	log.Print("Testing hip_id label")
+	labels := []string{"hip_id"}
+	err := s.SetLabels(labels)
+	assert.Nil(c, err)
+	time.Sleep(5 * time.Second) // 5 second timer for config update to take effect
+	var response string
+	assert.Eventually(c, func() bool {
+		response, _ = s.getExporterResponse()
+		return response != ""
+	}, 3*time.Second, 1*time.Second)
+	allgpus, err := testutils.ParsePrometheusMetrics(response)
+	assert.Nil(c, err)
+	previousLabels = labels
+	err = verifyHIPIDLabels(allgpus)
+	assert.Nil(c, err)
+}
+
+// verifyHIPIDLabels checks the hip_id of every GPU metric: the gpu_id (both
+// are the GPU index in the mock) when gpuagent sends HIPId, or NA on every GPU
+// when gpuagent predates it.
+func verifyHIPIDLabels(allgpus map[string]*testutils.GPUMetric) error {
+	if len(allgpus) == 0 {
+		return fmt.Errorf("invalid input, expecting non empty payload")
+	}
+	// label values keep their quotes, like the gpu_id keys of allgpus
+	reported := false
+	for _, gpu := range allgpus {
+		for _, metric := range gpu.Fields {
+			reported = reported || metric.Labels["hip_id"] != `"NA"`
+		}
+	}
+	for id, gpu := range allgpus {
+		want := `"NA"`
+		if reported {
+			want = id
+		}
+		for name, metric := range gpu.Fields {
+			hipID, ok := metric.Labels["hip_id"]
+			if !ok {
+				return fmt.Errorf("GPU[%v] %v expecting label hip_id not found", id, name)
+			}
+			if hipID != want {
+				return fmt.Errorf("GPU[%v] %v expecting hip_id %v but got %v", id, name, want, hipID)
+			}
+		}
+	}
+	log.Printf("hip_id on all %v GPUs: gpuagent sends HIPId %v", len(allgpus), reported)
+	return nil
+}
+
 func (s *E2ESuite) SetUpTest(c *C) {
 	// Record test name at the start
 	testName := c.TestName()

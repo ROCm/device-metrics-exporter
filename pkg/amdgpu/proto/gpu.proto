@@ -456,8 +456,12 @@ message GPUStatus {
   string                      MarketName         = 31;
   // GPU HIP id (ROCm device index, amdsmi hip_id)
   // NOTE:
-  // 0xFFFFFFFF if not available
-  uint32                      HIPId              = 32;
+  // 0xFFFFFFFF if not available; optional so that clients can tell HIP id 0
+  // from a gpuagent that does not send this field. gpuagent declares it as a
+  // single-field oneof (gogo/protobuf has no proto3 optional), which has the
+  // same wire format; keep it optional here, as encoding/json cannot decode a
+  // oneof back into GPUGetResponse (amd-gpu-health reads /gpumetrics that way)
+  optional uint32             HIPId              = 32;
 }
 
 // GPU temperature information

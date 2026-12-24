@@ -1878,13 +1878,14 @@ func getGPUInstanceIDString(gpu *amdgpu.GPU) string {
 }
 
 // getGPUHIPID returns the GPU's ROCm device index as reported by gpuagent
-// (amdsmi hip_id), or "NA" when amdsmi does not report one.
+// (amdsmi hip_id), or "NA" when amdsmi does not report one or gpuagent does
+// not send the field.
 func getGPUHIPID(gpu *amdgpu.GPU) string {
-	hipID := gpu.GetStatus().GetHIPId()
-	if hipID == math.MaxUint32 {
+	status := gpu.GetStatus()
+	if status == nil || status.HIPId == nil || *status.HIPId == math.MaxUint32 {
 		return "NA"
 	}
-	return fmt.Sprintf("%v", hipID)
+	return fmt.Sprintf("%v", *status.HIPId)
 }
 
 func getGPUUUID(gpu *amdgpu.GPU) string {
