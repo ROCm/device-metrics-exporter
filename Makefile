@@ -397,9 +397,12 @@ $(ROCM_COMMIT_FILE): $(ROCM_TARBALL_PATH)
 .PHONY: gpuagent-build
 gpuagent-build: $(GPUAGENT_BUILD_STAMP)
 
-# The Dockerfile pins the gpuagent stage's Go toolchain and GPUAGENT_COMMIT, so
-# editing it must rebuild the binaries in an already-built checkout.
-$(GPUAGENT_BUILD_STAMP): $(ROCM_TARBALL_DEP) $(TOP_DIR)/docker/Dockerfile.exporter-release
+# The Dockerfile pins the gpuagent stage's Go toolchain and GPUAGENT_COMMIT, and
+# the stage applies patch/gpuagent/*.patch, so editing either must rebuild the
+# binaries in an already-built checkout. The patch directory is listed too, so
+# adding or removing a patch also rebuilds.
+GPUAGENT_PATCH_DEPS := $(TOP_DIR)/patch/gpuagent $(wildcard $(TOP_DIR)/patch/gpuagent/*.patch)
+$(GPUAGENT_BUILD_STAMP): $(ROCM_TARBALL_DEP) $(TOP_DIR)/docker/Dockerfile.exporter-release $(GPUAGENT_PATCH_DEPS)
 	@echo "Building shared gpuagent binaries from source (GPUAGENT_FROM_SOURCE=1, AMDSMI_FROM_TARBALL=$(AMDSMI_FROM_TARBALL))"
 	# Stage the amdsmi header/lib + gpuagent patches the gpuagent-build stage
 	# COPYs from the docker/ build context. In tarball mode the stage overrides
