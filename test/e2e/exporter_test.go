@@ -1583,6 +1583,9 @@ func (s *E2ESuite) Test031HighResSlurmLabels(c *C) {
 		config.GPUConfig = &exportermetrics.GPUMetricConfig{}
 	}
 	config.GPUConfig.Labels = []string{"job_id", "job_user", "job_partition", "job_account"}
+	// every field: the power series checked below are missing when an
+	// earlier test narrowed Fields (Test027 keeps only ECC deferred ones)
+	config.GPUConfig.Fields = nil
 	if config.GetCommonConfig() == nil {
 		config.CommonConfig = &exportermetrics.CommonConfig{}
 	}
