@@ -13,6 +13,11 @@
 - **`JOB_ACCOUNT` Label**
   - GPU metrics now carry `job_account` alongside the other job labels. The bundled Slurm prolog fills it from `SLURM_JOB_ACCOUNT` (or `SPUR_JOB_ACCOUNT`); it is empty when the scheduler does not pass the account to the prolog. The prolog now also writes a per-job file for CPU-only jobs. See [Slurm integration](integrations/slurm-integration.md).
 
+- **Optional `HIP_ID` Label**
+  - New optional GPU label `HIP_ID` reports the ROCm device index, the `HIP_ID` that `amd-smi list -e` prints, for example `hip_id="0"`. It is the index that `ROCR_VISIBLE_DEVICES` and `HIP_VISIBLE_DEVICES` take, so metrics can be matched to workloads that select GPUs by ROCm index on nodes where that order differs from the PCI address order of `gpu_id`.
+  - The value comes from AMD SMI through `gpuagent` and numbers all GPUs on the node, so it does not match the indices inside a container or job that can access only some of the GPUs, where ROCm numbers those GPUs from 0. Each partition of a partitioned GPU has its own value. The value is `NA` when AMD SMI does not report it, or when the `gpuagent` in use predates this field.
+  - The label is exported only when `HIP_ID` is listed in `GPUConfig.Labels`. The default configurations installed by the Helm chart and the DEB and RPM packages do not list it, so existing series keep their labels. See [Configuration](configuration/configmap.md).
+
 - **Sub-second power telemetry (preview)**
   - New `CommonConfig.HighResolution.FastPeriodMs` refreshes power metrics every `1`, `10` or `100` ms; it overrides `FastPeriodSecs`. Other metrics keep their existing refresh rate.
   - Supported on AMD Instinct MI3xx GPUs on Linux bare metal, with full GPUs (SPX); not supported on partitioned GPUs or virtual machines. Opt-in; 10 ms and 1 ms are for diagnostics, and 1 ms is experimental. Where a sub-second period is not supported, the exporter uses 1 s.

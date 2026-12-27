@@ -342,6 +342,10 @@ enum GPUMetricLabel {
     // optional; GPU product, same source order and format as the k8s node
     // labeller's amd.com/gpu.product-name (board name, else amdsmi market name)
     PRODUCT_NAME               = 7;
+    // optional; ROCm device index, amdsmi hip_id as reported by gpuagent: the
+    // ordinal HIP_VISIBLE_DEVICES and ROCR_VISIBLE_DEVICES use, which can
+    // differ from the PCI-ordered GPU_ID
+    HIP_ID                     = 8;
 }
 
 message GPUMetricConfig {
